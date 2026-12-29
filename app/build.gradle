@@ -11,8 +11,8 @@ android {
         applicationId 'top.polonair.walteryt'
         minSdk 28
         targetSdk 35
-        versionCode providers.gradleProperty('releaseCode').getOrElse('1').toInteger()
-        versionName providers.gradleProperty('releaseName').getOrElse('0.1.0')
+        versionCode providers.gradleProperty('releaseCode').getOrElse('2').toInteger()
+        versionName providers.gradleProperty('releaseName').getOrElse('0.1.1')
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
