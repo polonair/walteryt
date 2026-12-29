@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export PATH="$ANDROID_HOME/build-tools/35.0.0:$PATH"
+if [[ $1 == debug ]]; then
+  adb reverse tcp:8765 tcp:8765
+  mkdir -p site/{latest/download,download/v0.1.1}
+  cp B.apk site/download/v0.1.1/WalterYT.apk
+  python ci/manifest.py B.apk v0.1.1 1 > site/latest/download/update.json
+  if python ci/manifest.py B.apk v0.1.1 2; then exit 1; fi
+fi
+adb install A.apk
+python ci/device.py "$1"

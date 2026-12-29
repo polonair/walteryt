@@ -1,0 +1,80 @@
+"""Drive the installed app from outside its process, including the system installer."""
+import re
+import subprocess as sp
+import sys
+import time
+import xml.etree.ElementTree as ET
+
+pkg = "top.polonair.walteryt"
+mode = sys.argv[1]
+
+def shell(*args):
+    return sp.check_output(["adb", "shell", *args], text=True, timeout=30).strip()
+
+def launch():
+    shell("am", "start", "-W", "-n", pkg + "/.MainActivity")
+
+def find(pattern, tap=False, timeout=45):
+    end = time.monotonic() + timeout
+    labels = []
+    while time.monotonic() < end:
+        time.sleep(.6)
+        shell("uiautomator", "dump", "/sdcard/view.xml")
+        try:
+            root = ET.fromstring(shell("cat", "/sdcard/view.xml"))
+        except ET.ParseError:
+            continue
+        labels = []
+        for node in root.iter("node"):
+            text = node.get("text", "")
+            if text:
+                labels.append(text)
+            if re.fullmatch(pattern, text, re.I) and node.get("enabled") == "true":
+                print("Found", text, flush=True)
+                if tap:
+                    x, y, a, b = map(int, re.findall(r"\d+", node.get("bounds")))
+                    shell("input", "tap", str((x+a)//2), str((y+b)//2))
+                return text
+    raise RuntimeError((pattern, labels, shell("dumpsys", "activity", "top")[-300:]))
+
+def click(text):
+    return find(text, True)
+
+launch()
+find("Версия 0.1.0 · Сборка 1")
+first = find("Первый запуск: .*")
+shell("am", "force-stop", pkg)
+launch()
+assert find("Первый запуск: .*") == first
+if mode == "first":
+    sys.exit(0)
+if mode == "debug":
+    click("Проверить обновления")
+    find("Не удалось получить обновление.*")
+    server = sp.Popen([sys.executable, "-m", "http.server", "8765", "--directory", "site"])
+    time.sleep(1)
+click("Проверить обновления")
+find("Доступна версия 0.1.1", timeout=90)
+click("Скачать обновление")
+find("Установить обновление", True, 120)
+find("Allow from this source|Разрешить установку из этого источника")
+shell("input", "keyevent", "BACK")
+shell("appops", "set", pkg, "REQUEST_INSTALL_PACKAGES", "allow")
+click("Установить обновление")
+click("Cancel|Отмена")
+click("Установить обновление")
+click("Update|Install|Обновить|Установить")
+for _ in range(60):
+    if "versionCode=2 " in shell("dumpsys", "package", pkg):
+        break
+    time.sleep(1)
+else:
+    raise RuntimeError("Package was not updated")
+launch()
+find("Версия 0.1.1 · Сборка 2")
+assert find("Первый запуск: .*") == first
+click("Проверить обновления")
+find("Нет доступных обновлений")
+print("A -> B verified, first launch preserved")
+if mode == "debug":
+    server.terminate()
