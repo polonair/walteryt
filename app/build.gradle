@@ -1,0 +1,26 @@
+plugins {
+    id 'com.android.application' version '8.9.2'
+    id 'org.jetbrains.kotlin.android' version '2.1.20'
+}
+
+android {
+    namespace 'top.polonair.walteryt'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'top.polonair.walteryt'
+        minSdk 28
+        targetSdk 35
+        versionCode providers.gradleProperty('releaseCode').getOrElse('1').toInteger()
+        versionName providers.gradleProperty('releaseName').getOrElse('0.1.0')
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = '17' }
+}
+
+dependencies {
+    implementation 'androidx.core:core:1.15.0'
+    testImplementation 'junit:junit:4.13.2'
+}
