@@ -9,12 +9,14 @@ import javax.net.ssl.HttpsURLConnection
 open class AudioProblem(val explanation: String, val kind: Refusal = Refusal.ITEM, val until: Long = 0) : IOException(explanation)
 
 internal object PublicAudio {
-    val resolver = PlayerResolver(::request)
+    val resolver = PlayerResolver(::request, loadPage = { GuestPage.load(it) })
 
     // Never propagate the bearer to redirects, alternate profiles or media hosts.
-    private fun request(item: Episode, profile: PlayerProfile, token: String?): JSONObject {
+    private fun request(item: Episode, profile: PlayerProfile, token: String?, page: GuestPage?): JSONObject {
+        require(page == null || token == null)
+        val context = profile.context()
         val body = JSONObject().put("videoId", item.videoId)
-            .put("context", profile.context()).toString().toByteArray()
+            .put("context", context)
         val conn = URL("https://www.youtube.com/youtubei/v1/player?prettyPrint=false").openConnection() as HttpsURLConnection
         try {
             conn.instanceFollowRedirects = false
@@ -32,7 +34,8 @@ internal object PublicAudio {
                 conn.useCaches = false
                 conn.setRequestProperty("Authorization", "Bearer $token")
             }
-            conn.outputStream.use { it.write(body) }
+            page?.attach(conn, context.getJSONObject("client"))
+            conn.outputStream.use { it.write(body.toString().toByteArray()) }
             val code = conn.responseCode
             if (code == 403 && token != null) throw signedDenial(conn)
             if (code != 200) throw httpProblem(if (token == null) "Плеер YouTube" else "TV · аккаунт", code, conn.getHeaderField("Retry-After"))
@@ -69,7 +72,9 @@ internal object PublicAudio {
             val uri = runCatching { URI(f.optString("url")) }.getOrNull() ?: return@mapNotNull null
             if (uri.scheme != "https" || uri.host?.endsWith(".googlevideo.com") != true ||
                 uri.userInfo != null || uri.port !in setOf(-1, 443)) return@mapNotNull null
-            val length = f.optLong("contentLength", -1)
+            val length = if (f.has("contentLength")) f.optLong("contentLength", -1) else
+                uri.rawQuery?.split('&')?.singleOrNull { it.startsWith("clen=") }
+                    ?.substringAfter('=')?.toLongOrNull() ?: -1L
             val itag = f.optInt("itag", -1)
             if (length <= 1 || itag <= 0) return@mapNotNull null
             val key = "$itag:${track?.optString("id").orEmpty()}"

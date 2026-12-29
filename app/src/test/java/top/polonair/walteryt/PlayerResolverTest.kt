@@ -16,7 +16,7 @@ class PlayerResolverTest {
     @Test fun limitedFallbackRemembersOnlyValidatedProfile() = runBlocking {
         var clock = 0L
         val calls = mutableListOf<PlayerProfile>()
-        val resolver = PlayerResolver({ row, profile, _ ->
+        val resolver = PlayerResolver({ row, profile, _, _ ->
             calls.add(profile)
             response(row.videoId).apply { if (profile == PlayerProfile.TV) remove("streamingData") }
         }, { clock }, { clock += it })
@@ -33,7 +33,7 @@ class PlayerResolverTest {
     @Test fun cacheIsScopedAndExpiresEarly() = runBlocking {
         var requests = 0
         var now = 0L
-        val resolver = PlayerResolver({ row, _, _ -> requests++; response(row.videoId) }, { now }, { now += it })
+        val resolver = PlayerResolver({ row, _, _, _ -> requests++; response(row.videoId) }, { now }, { now += it })
         resolver.resolve(item)
         resolver.resolve(item)
         assertEquals(1, requests)
@@ -49,7 +49,7 @@ class PlayerResolverTest {
     @Test fun noProfileCyclingOnDenial() = runBlocking {
         for (code in listOf("LOGIN_REQUIRED", "UNPLAYABLE", "ERROR", "429")) {
             var requests = 0
-            val resolver = PlayerResolver({ _, _, _ ->
+            val resolver = PlayerResolver({ _, _, _, _ ->
                 requests++
                 if (code == "429") throw httpProblem("player", 429, null)
                 JSONObject("""{"playabilityStatus":{"status":"$code"}}""")
@@ -69,7 +69,7 @@ class PlayerResolverTest {
     @Test fun signedRequestIsTvOnlyAndCannotReuseGuestOrOtherSessionCache() = runBlocking {
         var now = 0L
         val seen = mutableListOf<String?>()
-        val resolver = PlayerResolver({ row, profile, token ->
+        val resolver = PlayerResolver({ row, profile, token, _ ->
             assertEquals(PlayerProfile.TV, profile)
             seen.add(token)
             response(row.videoId)
@@ -86,7 +86,7 @@ class PlayerResolverTest {
     @Test fun changedSessionOrMissingGrantStopsBeforePlayerRequest() = runBlocking {
         var active = true
         var calls = 0
-        val resolver = PlayerResolver({ row, _, _ -> calls++; response(row.videoId) }, { 0L }, {})
+        val resolver = PlayerResolver({ row, _, _, _ -> calls++; response(row.videoId) }, { 0L }, {})
         val changed = PlayerSession("one", item.accountId, { active }) { active = false; "old" }
         val missing = PlayerSession("two", item.accountId, { true }) { null }
         val other = PlayerSession("three", "other", { true }) { "wrong" }
@@ -99,7 +99,7 @@ class PlayerResolverTest {
     @Test fun signedDenialAndMissingFormatsNeverRetryAnonymously() = runBlocking {
         for (status in listOf("LOGIN_REQUIRED", "OK")) {
             var calls = 0
-            val resolver = PlayerResolver({ row, _, token ->
+            val resolver = PlayerResolver({ row, _, token, _ ->
                 assertEquals("grant", token)
                 calls++
                 response(row.videoId).apply {
@@ -112,5 +112,63 @@ class PlayerResolverTest {
             assertTrue(failure is AudioProblem)
             assertEquals(1, calls)
         }
+    }
+
+    @Test fun directPageAvoidsPlayerAndCachesSource() = runBlocking {
+        var pages = 0
+        val resolver = PlayerResolver({ _, _, _, _ -> error("unexpected player") }, loadPage = {
+            pages++
+            val data = response(it.videoId).put("title", "Nested } text")
+            GuestPage.parse("<script>var ytInitialPlayerResponse = $data;</script>")
+        })
+        assertEquals(GuestPage.AGENT, resolver.resolve(item).userAgent)
+        resolver.resolve(item)
+        assertEquals(1, pages)
+    }
+
+    @Test fun playablePageWithoutFormatsSuppliesVisitorAfterPause() = runBlocking {
+        var clock = 0L
+        val resolver = PlayerResolver({ row, _, token, page ->
+            assertNull(token)
+            assertEquals("abc%3D", page?.visitor)
+            response(row.videoId)
+        }, { clock }, { clock += it }, {
+            val data = response(it.videoId).apply { remove("streamingData") }
+            GuestPage.parse("""{"VISITOR_DATA":"abc%3D"};window["ytInitialPlayerResponse"]=$data;""")
+        })
+        resolver.resolve(item)
+        assertEquals(5000L, clock)
+    }
+
+    @Test fun guestDenialStopsBeforePlayer() = runBlocking {
+        val resolver = PlayerResolver({ _, _, _, _ -> error("unexpected player") }, loadPage = {
+            GuestPage.parse("""ytInitialPlayerResponse={"playabilityStatus":{"status":"LOGIN_REQUIRED"}};""")
+        })
+        val failure = runCatching { resolver.resolve(item) }.exceptionOrNull()
+        assertEquals(Refusal.LOGIN, (failure as AudioProblem).kind)
+    }
+
+    @Test fun signedPlaybackNeverOpensGuestPage() = runBlocking {
+        val resolver = PlayerResolver({ row, _, _, page ->
+            assertNull(page)
+            response(row.videoId)
+        }, loadPage = { error("unexpected guest page") })
+        val session = PlayerSession("one", item.accountId, { true }) { "grant" }
+        assertEquals(900000L, resolver.resolve(item, session).length)
+    }
+
+    @Test fun malformedPageDoesNotLeakHtml() {
+        val failure = assertThrows(AudioProblem::class.java) { GuestPage.parse("ytInitialPlayerResponse={secret") }
+        assertFalse(failure.explanation.contains("secret"))
+    }
+
+    @Test fun directUrlLengthMustBeUnambiguous() {
+        val data = response(item.videoId)
+        val format = data.getJSONObject("streamingData").getJSONArray("adaptiveFormats").getJSONObject(0)
+        format.remove("contentLength")
+        format.put("url", "https://example.googlevideo.com/a?itag=140&clen=900000")
+        assertEquals(900000L, PublicAudio.select(item, data).length)
+        format.put("url", "https://example.googlevideo.com/a?clen=2&clen=3")
+        assertThrows(NoDirectFormat::class.java) { PublicAudio.select(item, data) }
     }
 }

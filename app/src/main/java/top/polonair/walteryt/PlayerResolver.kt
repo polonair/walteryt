@@ -1,6 +1,8 @@
 package top.polonair.walteryt
 
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
@@ -30,9 +32,10 @@ internal enum class PlayerProfile(
 internal class NoDirectFormat(message: String) : AudioProblem(message)
 
 internal class PlayerResolver(
-    private val request: (Episode, PlayerProfile, String?) -> JSONObject,
+    private val request: (Episode, PlayerProfile, String?, GuestPage?) -> JSONObject,
     private val now: () -> Long = System::currentTimeMillis,
-    private val wait: suspend (Long) -> Unit = { delay(it) }
+    private val wait: suspend (Long) -> Unit = { delay(it) },
+    private val loadPage: ((Episode) -> GuestPage)? = null
 ) {
     private data class Cached(val account: String, val video: String, val sessionId: String?, val source: AudioSource, val until: Long)
     private val lock = Mutex()
@@ -53,6 +56,26 @@ internal class PlayerResolver(
         cached?.takeIf { it.account == item.accountId && it.video == item.videoId && it.sessionId == session?.id && now() < it.until }
             ?.let { return@withLock it.source }
         cached = null
+        val page = if (session == null && loadPage != null) {
+            val pause = nextRequest - now()
+            if (pause > 0) wait(pause)
+            nextRequest = now() + 5000
+            loadPage(item)
+        } else null
+        currentCoroutineContext().ensureActive()
+        val initial = page?.initial
+        if (initial != null) {
+            val started = now()
+            try {
+                val direct = PublicAudio.select(item, initial).copy(userAgent = GuestPage.AGENT)
+                remember(item, null, initial, direct, started)
+                return@withLock direct
+            } catch (_: NoDirectFormat) {
+                // A playable page without a direct format may need a player request.
+            } catch (e: AudioProblem) {
+                throw AudioProblem("Страница · ${e.explanation}", e.kind, e.until)
+            }
+        }
         val order = if (session != null) listOf(PlayerProfile.TV) else PlayerProfile.entries.sortedBy { it != preferred }
         for (profile in order) {
             val pause = nextRequest - now()
@@ -60,7 +83,7 @@ internal class PlayerResolver(
             val started = now()
             nextRequest = started + 5000
             val mode = if (session == null) profile.name else "TV · аккаунт"
-            val response = request(item, profile, session?.token(item))
+            val response = request(item, profile, session?.token(item), page)
             session?.check(item)
             val source = try {
                 PublicAudio.select(item, response, profile)
@@ -70,13 +93,17 @@ internal class PlayerResolver(
             } catch (e: AudioProblem) {
                 throw AudioProblem("$mode · ${e.explanation}", e.kind, e.until)
             }
-            val ttl = response.optJSONObject("streamingData")?.optLong("expiresInSeconds", 0) ?: 0L
-            val expiry = source.url.query?.split('&')?.firstOrNull { it.startsWith("expire=") }
-                ?.substringAfter('=')?.toLongOrNull()?.takeIf { it in 1..Long.MAX_VALUE / 1000 }
-            val until = minOf(started + ttl.coerceIn(0, 360) * 1000, expiry?.times(1000) ?: Long.MAX_VALUE) - 60000
-            if (until > now()) cached = Cached(item.accountId, item.videoId, session?.id, source, until)
+            remember(item, session?.id, response, source, started)
             return@withLock source
         }
         throw NoDirectFormat("Нет доступного аудио")
+    }
+
+    private fun remember(item: Episode, sessionId: String?, response: JSONObject, source: AudioSource, started: Long) {
+        val ttl = response.optJSONObject("streamingData")?.optLong("expiresInSeconds", 0) ?: 0L
+        val expiry = source.url.query?.split('&')?.firstOrNull { it.startsWith("expire=") }
+            ?.substringAfter('=')?.toLongOrNull()?.takeIf { it in 1..Long.MAX_VALUE / 1000 }
+        val until = minOf(started + ttl.coerceIn(0, 360) * 1000, expiry?.times(1000) ?: Long.MAX_VALUE) - 60000
+        if (until > now()) cached = Cached(item.accountId, item.videoId, sessionId, source, until)
     }
 }
