@@ -2,11 +2,12 @@ package top.polonair.walteryt
 
 import androidx.room.withTransaction
 
-internal suspend fun prepareCatalog(db: Library): Account {
+internal suspend fun prepareCatalog(db: Library, context: android.content.Context): Account {
     val account = Account("offline-fixture")
     val dao = db.queue()
     db.withTransaction {
-        val titles = listOf("Открытие сезона", "Сигнал маяка", "Ночная смена", "Первые лучи", "Тест загрузки")
+        val titles = listOf("Открытие сезона", "Сигнал маяка", "Ночная смена", "Первые лучи").toMutableList()
+        if (java.io.File(context.filesDir, "ci-transfer").exists()) titles.add("Тест загрузки")
         dao.add(titles.mapIndexed { i, title ->
             Episode(account.id, "episode-$i", title, "Радиолаборатория", i.toLong(), 90000,
                 when (i) {

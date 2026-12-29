@@ -27,7 +27,7 @@ def find(pattern, tap=False, timeout=45):
         except ET.ParseError:
             continue
         labels = []
-        for node in root.iter("node"):
+        for node in reversed(list(root.iter("node"))):
             text = node.get("text", "")
             if text:
                 labels.append(text)

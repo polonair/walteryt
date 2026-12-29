@@ -82,6 +82,7 @@ class PlaybackService : MediaSessionService() {
     val timer = SleepTimer()
     val position get() = engine.currentPosition
     val playing get() = engine.playWhenReady
+    val hasMedia get() = engine.currentMediaItem != null
     var changed: (() -> Unit)? = null
     private var pausedAt: Long? = null
     private var lastSave = 0L
@@ -115,7 +116,7 @@ class PlaybackService : MediaSessionService() {
             }
         })
         scope.launch {
-            val account: Account? = prepareCatalog(db)
+            val account: Account? = prepareCatalog(db, this@PlaybackService)
             if (account != null) {
                 user = account.id
                 rows = db.queue().read(user)

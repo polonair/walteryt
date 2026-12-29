@@ -235,7 +235,7 @@ class QueueActivity : ComponentActivity() {
             }
             clock = root.label("", 16f).apply { gravity = Gravity.CENTER }
             toggle = root.button("") {
-                playback.toggle()
+                if (active.audioUri == null && !playback.hasMedia) requestAudio(active) else playback.toggle()
                 refresh()
             }
             refresh()

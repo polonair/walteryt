@@ -15,5 +15,9 @@ if [[ $1 == debug ]]; then
   adb uninstall top.polonair.walteryt
 fi
 adb install A.apk
+if [[ $1 == debug ]]; then
+  adb shell run-as top.polonair.walteryt mkdir -p files
+  adb shell run-as top.polonair.walteryt touch files/ci-transfer
+fi
 trap 'adb logcat -d -b crash | tail -80' ERR
 python ci/device.py "$1"
