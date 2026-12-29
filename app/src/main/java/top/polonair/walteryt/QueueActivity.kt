@@ -127,7 +127,93 @@ class QueueActivity : ComponentActivity() {
                 setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                     override fun onProgressChanged(view: SeekBar, value: Int, fromUser: Boolean) {}
                     override fun onStartTrackingTouch(view: SeekBar) {}
-                    override fun onDestroy() {
+                    override fun onStopTrackingTouch(view: SeekBar) = playback.seek(view.progress.toLong())
+                })
+                list.addView(this)
+            }
+            list.button("Назад на ${options.backSeconds} с") { playback.jump(false) }
+                .setOnLongClickListener {
+                    choose("Назад, секунд", 5..60, options.backSeconds) {
+                        playback.configure(options.copy(backSeconds = it))
+                    }
+                    true
+                }
+            list.button("Вперёд на ${options.aheadSeconds} с") { playback.jump(true) }
+                .setOnLongClickListener {
+                    choose("Вперёд, секунд", 5..60, options.aheadSeconds) {
+                        playback.configure(options.copy(aheadSeconds = it))
+                    }
+                    true
+                }
+            list.button("Скорость · ${options.speedTenths / 10f}×") {
+                val speeds = (5..30).map { "${it / 10f}×" }.toTypedArray()
+                AlertDialog.Builder(this).setTitle("Скорость").setSingleChoiceItems(speeds, options.speedTenths - 5) { dialog, index ->
+                    playback.configure(options.copy(speedTenths = index + 5))
+                    dialog.dismiss()
+                }.show()
+            }
+            val timer = playback.timer
+            val sleepLabel = if (timer.endOfEpisode) "до конца выпуска" else timer.deadline?.let {
+                "${(it - SystemClock.elapsedRealtime() + 59999) / 60000} мин"
+            } ?: "выкл."
+            list.button("Таймер · $sleepLabel") { sleep() }
+            list.button(if (options.skipEpisodes) "Гарнитура · выпуски" else "Гарнитура · перемотка") {
+                playback.configure(options.copy(skipEpisodes = !options.skipEpisodes))
+            }
+        } else {
+            list.label("Очередь", 28f).setTypeface(null, Typeface.BOLD)
+            if (rows.isEmpty()) list.label("Пока нет выпусков", 16f)
+            val sorted = rows.ordered(order)
+            for ((section, title) in listOf(Section.HISTORY to "Прослушано", Section.CURRENT to "Сейчас", Section.NEXT to "Далее")) {
+                val group = sorted.filter { it.section == section }
+                if (group.isEmpty()) continue
+                list.label(title, 14f, mint)
+                if (section == Section.NEXT) {
+                    val names = listOf("Сначала старые", "Сначала новые", "Сначала короткие", "Сначала длинные")
+                    list.button(names[order.ordinal]) {
+                        playback.sort(Order.entries[(order.ordinal + 1) % Order.entries.size])
+                    }
+                }
+                group.forEach { item ->
+                    list.label(item.title, 19f).apply {
+                        setPadding(0, pad, 0, pad)
+                        if (section == Section.NEXT) {
+                            setOnLongClickListener { moveToHistory(item); true }
+                        }
+                        setOnClickListener {
+                            if (section == Section.CURRENT) render(true)
+                            else if (item.audioUri != null) playback.select(item.videoId)
+                        }
+                    }
+                }
+            }
+        }
+        if (active != null) {
+            if (!detail) root.label(active.title, 18f, mint).apply {
+                gravity = Gravity.CENTER
+                setOnClickListener { render(true) }
+            }
+            clock = root.label("", 16f).apply { gravity = Gravity.CENTER }
+            toggle = root.button("") {
+                playback.toggle()
+                refresh()
+            }
+            refresh()
+        }
+        setContentView(root)
+    }
+
+    private fun refresh() {
+        val item = current ?: return
+        fun time(ms: Long) = "%d:%02d".format(java.util.Locale.ROOT, ms / 60000, ms / 1000 % 60)
+        scrub?.let { if (!it.isPressed) it.progress = playback.position.toInt() }
+        val stamp = "${time(playback.position)} / ${time(item.durationMs)}"
+        if (clock.text != stamp) clock.text = stamp
+        val title = if (playback.playing) "Пауза" else "Слушать"
+        if (toggle.text != title) toggle.text = title
+    }
+
+    override fun onDestroy() {
         if (::playback.isInitialized) playback.changed = null
         unbindService(connection)
         super.onDestroy()
