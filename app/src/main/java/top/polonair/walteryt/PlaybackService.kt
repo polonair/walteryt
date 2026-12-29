@@ -196,6 +196,21 @@ class PlaybackService : MediaSessionService() {
         changed?.invoke()
     }
 
+    private var refreshJob: Job? = null
+
+    fun reloadCatalog() {
+        if (user.isEmpty() || BuildConfig.DEBUG) return
+        refreshJob?.cancel()
+        refreshJob = scope.launch {
+            val fresh = db.queue().read(user)
+            if (fresh != rows) {
+                rows = fresh
+                replan()
+                changed?.invoke()
+            }
+        }
+    }
+
     fun sort(value: Order) {
         order = value
         prefs.edit().putString(user, order.name).apply()

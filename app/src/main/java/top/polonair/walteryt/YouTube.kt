@@ -32,13 +32,13 @@ fun youtubeRequest(token: String, path: String, params: Map<String, String>): JS
 
 class YouTube(private val request: (String, Map<String, String>) -> JSONObject) {
     private fun pages(path: String, vararg params: Pair<String, String>) = sequence {
-        val args = mapOf(*params) + ("maxResults" to "50")
+        val args = if (path == "videos") mapOf(*params) else mapOf(*params) + ("maxResults" to "50")
         val seen = mutableSetOf<String>()
         var cursor = ""
         do {
             if (!seen.add(cursor)) throw IOException("Repeated page")
             val response = request(path, if (cursor.isEmpty()) args else args + ("pageToken" to cursor))
-            val items = response.getJSONArray("items")
+            val items = response.optJSONArray("items") ?: org.json.JSONArray()
             yield(List(items.length()) { items.getJSONObject(it) })
             cursor = response.optString("nextPageToken")
         } while (cursor.isNotEmpty())
@@ -53,42 +53,73 @@ class YouTube(private val request: (String, Map<String, String>) -> JSONObject) 
     fun subscriptions() = pages("subscriptions", "mine" to "true", "part" to "snippet")
         .flatten().map { it.getJSONObject("snippet").getJSONObject("resourceId").getString("channelId") }.toSet()
 
-    fun catalog(account: Account, channels: Set<String>, policy: ScanPolicy, waiting: List<String>): List<CatalogEvent> {
+    data class Progress(val checked: Int, val skipped: Int, val events: List<CatalogEvent>)
+
+    fun scan(account: Account, channels: Set<String>, policy: ScanPolicy, waiting: List<String>) = sequence {
         val cutoff = policy.since.atStartOfDay(policy.zone).toInstant()
-        val ids = waiting.toMutableSet()
+        val pending = linkedSetOf<String>()
+        val seen = mutableSetOf<String>()
+        var checked = 0
+        var skipped = 0
+        var first = true
+
+        suspend fun SequenceScope<Progress>.flush() {
+            for (batch in pending.toList().chunked(50)) {
+                val events = videos(account, batch)
+                if (events.isNotEmpty()) first = false
+                yield(Progress(checked, skipped, events))
+            }
+            pending.clear()
+        }
+
         for (batch in (channels - policy.excludedChannels).chunked(50)) {
             val lists = pages("channels", "part" to "contentDetails", "id" to batch.joinToString(","))
-                .flatten().map { it.getJSONObject("contentDetails").getJSONObject("relatedPlaylists").getString("uploads") }
+                .flatten().mapNotNull { it.optJSONObject("contentDetails")?.optJSONObject("relatedPlaylists")
+                    ?.optString("uploads")?.takeIf(String::isNotBlank) }.toList()
+            skipped += batch.size - lists.size
+            checked += batch.size - lists.size
             for (list in lists) {
                 try {
                     for (page in pages("playlistItems", "part" to "contentDetails", "playlistId" to list)) {
                         var oldPage = page.isNotEmpty()
                         for (row in page) {
-                            val details = row.getJSONObject("contentDetails")
+                            val details = row.optJSONObject("contentDetails") ?: continue
+                            val id = details.optString("videoId").takeIf(String::isNotBlank) ?: continue
                             val date = details.optString("videoPublishedAt")
                             if (date.isBlank() || !Instant.parse(date).isBefore(cutoff)) {
                                 oldPage = false
-                                ids.add(details.getString("videoId"))
+                                if (seen.add(id)) pending.add(id)
                             }
                         }
-                        // An entire old uploads page is a quota-saving heuristic, not a deletion signal.
                         if (oldPage) break
+                        if (first || pending.size >= 50) flush()
                     }
                 } catch (e: ApiFailure) {
-                    if (e.reason !in setOf("playlistNotFound", "playlistItemsNotAccessible")) throw e
+                    if (e.reason !in setOf("playlistNotFound", "playlistItemsNotAccessible", "playlistForbidden")) throw e
+                    skipped++
+                } catch (_: java.net.SocketTimeoutException) {
+                    skipped++
                 }
+                checked++
+                if (checked % 10 == 0) flush()
+                yield(Progress(checked, skipped, emptyList()))
             }
+            flush()
+            yield(Progress(checked, skipped, emptyList()))
         }
-        return ids.chunked(50).flatMap { batch ->
-            pages("videos", "part" to "snippet,contentDetails", "id" to batch.joinToString(","))
-                .flatten().map { row ->
-                    val info = row.getJSONObject("snippet")
-                    val duration = Duration.parse(row.getJSONObject("contentDetails").getString("duration")).toMillis()
-                    val live = info.optString("liveBroadcastContent") in setOf("live", "upcoming") || duration == 0L
-                    CatalogEvent.Published(info.getString("channelId"), Episode(account.id, row.getString("id"),
-                        info.getString("title"), info.getString("channelTitle"), Instant.parse(info.getString("publishedAt")).toEpochMilli(),
-                        duration, availability = if (live) Availability.WAITING else Availability.AVAILABLE))
-                }.toList()
-        }
+        pending.addAll(waiting.filter { seen.add(it) })
+        flush()
     }
+
+    private fun videos(account: Account, batch: List<String>): List<CatalogEvent> =
+        pages("videos", "part" to "snippet,contentDetails", "id" to batch.joinToString(","))
+            .flatten().mapNotNull { row ->
+                val info = row.optJSONObject("snippet") ?: return@mapNotNull null
+                val raw = row.optJSONObject("contentDetails")?.optString("duration").orEmpty()
+                val duration = if (raw.isBlank()) 0L else Duration.parse(raw).toMillis()
+                val live = info.optString("liveBroadcastContent") in setOf("live", "upcoming") || duration == 0L
+                CatalogEvent.Published(info.getString("channelId"), Episode(account.id, row.getString("id"),
+                    info.getString("title"), info.optString("channelTitle"), Instant.parse(info.getString("publishedAt")).toEpochMilli(),
+                    duration, availability = if (live) Availability.WAITING else Availability.AVAILABLE))
+            }.toList()
 }

@@ -17,8 +17,14 @@ import kotlinx.coroutines.launch
 
 class QueueActivity : ComponentActivity() {
     private lateinit var playback: PlaybackService
+    private var queueScroll: ScrollView? = null
+    private var syncStatus: TextView? = null
     private val catalogListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (!BuildConfig.DEBUG && (key == "revision" || key == "channel") && !isFinishing) recreate()
+        if (!BuildConfig.DEBUG && !isFinishing) when (key) {
+            "status" -> syncStatus?.text = session.getString("status", "Войдите в YouTube на главном экране")
+            "channel" -> recreate()
+            "revision" -> if (::playback.isInitialized) playback.reloadCatalog()
+        }
     }
     private val current get() = playback.current
     private var scrub: SeekBar? = null
@@ -139,7 +145,11 @@ class QueueActivity : ComponentActivity() {
             setPadding(pad, pad * 2, pad, pad * 2)
         }
         val list = column()
-        root.addView(ScrollView(this).apply { addView(list) }, LinearLayout.LayoutParams(-1, 0, 1f))
+        val scroll = ScrollView(this).apply { addView(list) }
+        val offset = if (!detail && !BuildConfig.DEBUG) queueScroll?.scrollY ?: 0 else 0
+        queueScroll = if (detail) null else scroll
+        if (offset > 0) scroll.post { scroll.scrollTo(0, offset) }
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         val active = current
         val rows = playback.rows
         val order = playback.order
@@ -218,8 +228,9 @@ class QueueActivity : ComponentActivity() {
                         }
                     }.show()
             }
-            if (rows.isEmpty()) list.label(if (BuildConfig.DEBUG) "Пока нет выпусков" else
-                session.getString("status", "Войдите в YouTube на главном экране") ?: "Пока нет выпусков", 16f)
+            if (!BuildConfig.DEBUG) {
+                syncStatus = list.label(session.getString("status", null) ?: "Войдите в YouTube на главном экране", 15f, mint)
+            } else if (rows.isEmpty()) list.label("Пока нет выпусков", 16f)
             val sorted = rows.ordered(order)
             for ((section, title) in listOf(Section.HISTORY to "Прослушано", Section.CURRENT to "Сейчас", Section.NEXT to "Далее")) {
                 val group = sorted.filter { it.section == section }

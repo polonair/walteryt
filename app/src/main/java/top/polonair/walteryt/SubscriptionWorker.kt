@@ -46,6 +46,7 @@ class SubscriptionWorker(private val app: Context, params: WorkerParameters) : C
         checkSession()
         if (prefs.getBoolean("expired", false)) return@withContext Result.success()
         val email = prefs.getString("email", null) ?: return@withContext Result.success()
+        var stage = "Google"
         try {
             status("Получаем подписки…")
             val auth = Identity.getAuthorizationClient(app).authorize(authorization(email)).await()
@@ -54,7 +55,7 @@ class SubscriptionWorker(private val app: Context, params: WorkerParameters) : C
                 status("Требуется повторный вход", true)
                 return@withContext Result.success()
             }
-            val api = YouTube { path, params -> checkSession(); youtubeRequest(token, path, params) }
+            val api = YouTube { path, params -> checkSession(); stage = path; youtubeRequest(token, path, params) }
             val (owner, title) = api.owner()
             synchronized(prefs) {
                 checkSession()
@@ -67,14 +68,24 @@ class SubscriptionWorker(private val app: Context, params: WorkerParameters) : C
             val db = Room.databaseBuilder(app, Library::class.java, "library.db").build()
             try {
                 val waiting = db.queue().read(owner.id).filter { it.availability == Availability.WAITING }.map { it.videoId }
-                val events = api.catalog(owner, channels, policy, waiting)
-                checkSession()
-                db.mergeCatalog(owner, events, policy)
-                synchronized(prefs) {
+                var skipped = 0
+                var count = db.queue().read(owner.id).size
+                for (step in api.scan(owner, channels, policy, waiting)) {
                     checkSession()
-                    prefs.edit().putLong("revision", System.currentTimeMillis()).apply()
+                    skipped = step.skipped
+                    if (step.events.isNotEmpty()) {
+                        stage = "локальная база"
+                        db.mergeCatalog(owner, step.events, policy)
+                        count = db.queue().read(owner.id).size
+                        synchronized(prefs) {
+                            checkSession()
+                            prefs.edit().putLong("revision", System.currentTimeMillis()).apply()
+                        }
+                    }
+                    status("Проверено каналов: ${step.checked} из ${channels.size} · Выпусков: $count")
                 }
-                status("Подписок: ${channels.size} · В библиотеке: ${db.queue().read(owner.id).size}")
+                status("Подписок: ${channels.size} · В библиотеке: $count" +
+                    if (skipped > 0) " · Пропущено каналов: $skipped" else "")
             } finally { db.close() }
             Result.success()
         } catch (e: CancellationException) {
@@ -84,14 +95,14 @@ class SubscriptionWorker(private val app: Context, params: WorkerParameters) : C
                 e.status == 401 -> status("Требуется повторный вход", true)
                 e.reason == "noChannel" -> status("У аккаунта нет канала YouTube")
                 e.reason in setOf("quotaExceeded", "dailyLimitExceeded") -> status("Исчерпана квота YouTube")
-                else -> status("Ошибка YouTube ${e.status}. Проверьте доступ к API.")
+                else -> status("YouTube · $stage · HTTP ${e.status} ${e.reason.take(60)}")
             }
             Result.success()
         } catch (e: com.google.android.gms.common.api.ApiException) {
             if (e.statusCode == 7) status("Нет связи с Google") else status("Повторите вход в Google (${e.statusCode})", true)
             Result.success()
-        } catch (_: Exception) {
-            status("Не удалось обновить подписки. Повторим по расписанию.")
+        } catch (e: Exception) {
+            status("Сбой · $stage · ${e.javaClass.simpleName}. Повторим по расписанию.")
             Result.success()
         }
     }
