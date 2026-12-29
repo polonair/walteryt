@@ -13,21 +13,38 @@ class PlayerResolverTest {
           {"mimeType":"audio/mp4","itag":140,"bitrate":64000,"contentLength":"900000",
           "url":"https://example.googlevideo.com/a","lastModified":"1234"}]}}""")
 
+    @Test fun guestUsesVisionFirstWhenPageHasOnlyIndirectFormats() = runBlocking {
+        val calls = mutableListOf<PlayerProfile>()
+        val resolver = PlayerResolver({ row, profile, token, page ->
+            assertNull(token)
+            assertEquals("guest", page?.visitor)
+            calls.add(profile)
+            response(row.videoId)
+        }, { 0L }, {}, { row ->
+            val data = response(row.videoId)
+            data.getJSONObject("streamingData").getJSONArray("adaptiveFormats").getJSONObject(0)
+                .apply { remove("url"); put("signatureCipher", "indirect") }
+            GuestPage.parse("""{"visitorData":"guest"};var ytInitialPlayerResponse = $data;""")
+        })
+        assertEquals(PlayerProfile.VISION.agent, resolver.resolve(item).userAgent)
+        assertEquals(listOf(PlayerProfile.VISION), calls)
+    }
+
     @Test fun limitedFallbackRemembersOnlyValidatedProfile() = runBlocking {
         var clock = 0L
         val calls = mutableListOf<PlayerProfile>()
         val resolver = PlayerResolver({ row, profile, _, _ ->
             calls.add(profile)
-            response(row.videoId).apply { if (profile == PlayerProfile.TV) remove("streamingData") }
+            response(row.videoId).apply { if (profile == PlayerProfile.VISION) remove("streamingData") }
         }, { clock }, { clock += it })
         val result = resolver.resolve(item)
         assertEquals(5000L, clock)
-        assertEquals(listOf(PlayerProfile.TV, PlayerProfile.VISION), calls)
-        assertEquals(PlayerProfile.VISION.agent, result.userAgent)
+        assertEquals(listOf(PlayerProfile.VISION, PlayerProfile.TV), calls)
+        assertEquals(PlayerProfile.TV.agent, result.userAgent)
         resolver.confirmed(result)
         resolver.resolve(item.copy(videoId = "abcdefghijk"))
         assertEquals(3, calls.size)
-        assertEquals(PlayerProfile.VISION, calls.last())
+        assertEquals(PlayerProfile.TV, calls.last())
     }
 
     @Test fun cacheIsScopedAndExpiresEarly() = runBlocking {
@@ -70,7 +87,7 @@ class PlayerResolverTest {
         var now = 0L
         val seen = mutableListOf<String?>()
         val resolver = PlayerResolver({ row, profile, token, _ ->
-            assertEquals(PlayerProfile.TV, profile)
+            assertEquals(if (token == null) PlayerProfile.VISION else PlayerProfile.TV, profile)
             seen.add(token)
             response(row.videoId)
         }, { now }, { now += it })

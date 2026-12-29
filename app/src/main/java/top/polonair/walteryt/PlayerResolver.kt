@@ -41,7 +41,7 @@ internal class PlayerResolver(
     private val lock = Mutex()
     private var nextRequest = 0L
     @Volatile private var cached: Cached? = null
-    @Volatile private var preferred = PlayerProfile.TV
+    @Volatile private var preferred = PlayerProfile.VISION
 
     fun invalidate(item: Episode) {
         if (cached?.let { it.account == item.accountId && it.video == item.videoId } == true) cached = null

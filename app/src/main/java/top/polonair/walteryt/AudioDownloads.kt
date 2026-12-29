@@ -268,7 +268,8 @@ class AudioDownloads(
                 }
                 ensureActive()
                 clearProgress()
-                if (!BuildConfig.DEBUG) PublicAudio.resolver.confirmed(source)
+                if (!BuildConfig.DEBUG && !context.session.getBoolean("playerAuth", false))
+                    PublicAudio.resolver.confirmed(source)
                 val requested = manual?.videoId == wanted.videoId
                 if (requested) {
                     manual = null
