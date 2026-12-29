@@ -30,6 +30,7 @@ jobs:
           cp app/build/outputs/apk/debug/app-debug.apk A.apk
           ./gradlew :app:assembleDebug -PreleaseCode=2 -PreleaseName=0.1.1
           cp app/build/outputs/apk/debug/app-debug.apk B.apk
+          bash ci/publication_test.sh
           sudo chmod 666 /dev/kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:
