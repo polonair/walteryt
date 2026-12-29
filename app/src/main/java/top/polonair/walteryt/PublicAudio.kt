@@ -51,6 +51,16 @@ internal object PublicAudio {
                 throw AudioProblem("YouTube требует проверки пользователя", Refusal.LOGIN)
             throw AudioProblem("YouTube требует входа для воспроизведения. Подписки доступны отдельно", Refusal.LOGIN)
         }
+        if (status == "UNPLAYABLE") {
+            val info = player.getJSONObject("playabilityStatus")
+            val reason = info.optString("reason").ifBlank {
+                info.optJSONObject("errorScreen")?.optJSONObject("playerErrorMessageRenderer")
+                    ?.optJSONObject("reason")?.optString("simpleText").orEmpty()
+            }.replace(Regex("""\s+"""), " ").trim()
+            val detail = reason.takeIf { it.isNotBlank() && !it.contains("://") && !it.contains("@") }
+                ?.take(160)?.let { " · $it" }.orEmpty()
+            throw AudioProblem("Плеер YouTube · UNPLAYABLE$detail")
+        }
         if (status != "OK") throw AudioProblem("Плеер YouTube · ${status ?: "нет ответа"}")
         val details = player.optJSONObject("videoDetails")
         if (details?.optString("videoId") != item.videoId || details.optBoolean("isLive") || details.optBoolean("isUpcoming"))

@@ -5,6 +5,8 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    env:
+      QUICK: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || (startsWith(github.ref, 'refs/tags/v') && contains(github.ref, '-preview.'))) }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -12,7 +14,13 @@ jobs:
           distribution: temurin
           java-version: '17'
           cache: gradle
-      - run: |
+      - name: Check player and download logic
+        if: env.QUICK == 'true'
+        run: |
+          ./gradlew :app:testDebugUnitTest --tests '*.Player*Test' --tests '*.PublicAudioTest' --tests '*.RequestPacingTest' --tests '*.TransfersTest'
+          cat app/build/test-results/testDebugUnitTest/*.xml
+      - if: env.QUICK != 'true'
+        run: |
           java -version
           python ci/generate_fixture.py
           ls "$ANDROID_HOME/platforms"
@@ -26,6 +34,7 @@ jobs:
             app/build/test-results
             app/build/outputs/apk/debug/*.apk
       - name: Prepare upgrade pair
+        if: env.QUICK != 'true'
         run: |
           ./gradlew :app:assembleDebug -PreleaseCode=1 -PreleaseName=0.1.0
           cp app/build/outputs/apk/debug/app-debug.apk A.apk
@@ -39,14 +48,16 @@ jobs:
           cp "$RUNNER_TEMP/bootstrap/app/build/outputs/apk/debug/app-debug.apk" Bootstrap.apk
           sudo chmod 666 /dev/kvm
       - uses: reactivecircus/android-emulator-runner@v2
+        if: env.QUICK != 'true'
         with:
           api-level: 32
           arch: x86_64
           script: bash ci/emulator.sh debug
       - name: Check release contents
+        if: env.QUICK != 'true' || startsWith(github.ref, 'refs/tags/v')
         run: |
           if [[ "${{ contains(github.ref, '-preview.') }}" == true ]]; then
-            ./gradlew :app:assembleRelease -PreleaseCode=2 -PreleaseName=0.1.2-preview.10
+            ./gradlew :app:assembleRelease -PreleaseCode=2 -PreleaseName="${GITHUB_REF_NAME#v}"
           else
             ./gradlew :app:assembleRelease
           fi

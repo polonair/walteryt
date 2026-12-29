@@ -45,4 +45,15 @@ class PublicAudioTest {
         assertThrows(AudioProblem::class.java) { PublicAudio.select(item, data) }
         assertThrows(AudioProblem::class.java) { PublicAudio.select(item.copy(videoId = "other"), player(format(48))) }
     }
+
+    @Test fun unplayableShowsReasonWithoutLinks() {
+        val data = player()
+        val info = data.getJSONObject("playabilityStatus").put("status", "UNPLAYABLE")
+        info.put("reason", "Video\nunavailable")
+        assertTrue(assertThrows(AudioProblem::class.java) { PublicAudio.select(item, data) }
+            .explanation.endsWith("UNPLAYABLE · Video unavailable"))
+        info.put("reason", "https://example.org/private")
+        assertTrue(assertThrows(AudioProblem::class.java) { PublicAudio.select(item, data) }
+            .explanation.endsWith("UNPLAYABLE"))
+    }
 }

@@ -25,7 +25,7 @@ The `checks` artifact contains unit test results and a debug APK. Debug builds u
 
 Keep the package ID `top.polonair.walteryt` and signing key unchanged across releases. Increase `versionCode` and set `versionName` in `app/build.gradle`. For version `X.Y.Z`, push the matching tag `vX.Y.Z`.
 
-The **Android** workflow checks the app on an emulator before building the release APK. Only the tag-triggered `publish` job receives the `release` environment secrets, `SIGNING_STORE` (Base64-encoded keystore) and `SIGNING_PASSWORD`. It verifies the signing certificate, generates `update.json` from the signed APK, and checks both uploaded files before publishing the draft release.
+During player development, pushes to main and preview tags run focused player and download unit tests. Preview tags also build and inspect the release APK before signing. Pull requests, manual runs and stable release tags run the full suite including the emulator. Only the tag-triggered `publish` job receives the `release` environment secrets, `SIGNING_STORE` (Base64-encoded keystore) and `SIGNING_PASSWORD`. It verifies the signing certificate, generates `update.json` from the signed APK, and checks both uploaded files before publishing the draft release.
 
 The **Published APK** workflow supports two checks for the initial releases:
 
