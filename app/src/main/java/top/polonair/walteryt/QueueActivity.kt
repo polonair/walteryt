@@ -74,6 +74,17 @@ class QueueActivity : ComponentActivity() {
             }.show()
     }
 
+    private fun requestAudio(item: Episode) {
+        when (playback.downloads.permission(false)) {
+            Permission.WAIT -> Toast.makeText(this, "Нет подключения к сети", Toast.LENGTH_SHORT).show()
+            Permission.ALLOWED -> playback.downloads.request(item, false)
+            Permission.ASK -> AlertDialog.Builder(this).setTitle("Мобильная сеть")
+                .setMessage("Скачать только «${item.title}» через мобильную сеть?")
+                .setPositiveButton("Скачать") { _, _ -> playback.downloads.request(item, true) }
+                .setNegativeButton("Отмена", null).show()
+        }
+    }
+
     private fun moveToHistory(item: Episode) {
         AlertDialog.Builder(this)
             .setTitle(item.title)
@@ -175,11 +186,18 @@ class QueueActivity : ComponentActivity() {
             list.button("Хранение аудио") {
                 val window = playback.window
                 AlertDialog.Builder(this).setTitle("Хранение аудио")
-                    .setItems(arrayOf("Загрузка · ${window.aheadHours} ч", "История · ${window.historyHours} ч")) { _, i ->
+                    .setItems(arrayOf("Загрузка · ${window.aheadHours} ч", "История · ${window.historyHours} ч", "Сеть")) { _, i ->
                         if (i == 0) choose("Загрузка, часы", 1..24, window.aheadHours) {
                             playback.setWindow(window.copy(aheadHours = it))
-                        } else choose("История, часы", 1..24, window.historyHours) {
+                        } else if (i == 1) choose("История, часы", 1..24, window.historyHours) {
                             playback.setWindow(window.copy(historyHours = it))
+                        } else {
+                            AlertDialog.Builder(this).setTitle("Загрузка аудио")
+                                .setSingleChoiceItems(arrayOf("Только Wi-Fi", "Wi-Fi и мобильная сеть", "Только вручную"),
+                                    playback.mode.ordinal) { dialog, index ->
+                                    dialog.dismiss()
+                                    playback.network(NetworkMode.entries[index])
+                                }.show()
                         }
                     }.show()
             }
@@ -204,6 +222,7 @@ class QueueActivity : ComponentActivity() {
                         setOnClickListener {
                             if (section == Section.CURRENT) render(true)
                             else if (item.audioUri != null) playback.select(item.videoId)
+                            else requestAudio(item)
                         }
                     }
                 }

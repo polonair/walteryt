@@ -23,6 +23,53 @@ class PlaybackService : MediaSessionService() {
     private lateinit var engine: ExoPlayer
     private val prefs by lazy { getSharedPreferences("queue", MODE_PRIVATE) }
     private var user = ""
+    var mode = NetworkMode.WIFI
+        private set
+    lateinit var downloads: AudioDownloads
+        private set
+
+    fun network(value: NetworkMode) {
+        mode = value
+        prefs.edit().putString("$user.network", value.name).apply()
+        replan()
+        changed?.invoke()
+    }
+
+    private fun replan() {
+        downloads.update(window.downloads(rows.ordered(order)), mode)
+    }
+
+    private fun startPartial(item: Episode, file: java.io.File, length: Long) {
+        savePosition()
+        rows = rows.map {
+            when {
+                it.videoId == item.videoId -> it.copy(section = Section.CURRENT)
+                it.section == Section.CURRENT -> it.copy(section = Section.NEXT)
+                else -> it
+            }
+        }
+        val snapshot = rows
+        scope.launch { db.queue().update(snapshot) }
+        pausedAt = null
+        val media = MediaItem.Builder().setMediaId(item.videoId).setUri(android.net.Uri.fromFile(file))
+            .setMediaMetadata(MediaMetadata.Builder().setTitle(item.title).setArtist(item.channel).build()).build()
+        val source = androidx.media3.exoplayer.source.ProgressiveMediaSource.Factory(
+            androidx.media3.datasource.DataSource.Factory { GrowingAudio(file, length) }
+        ).createMediaSource(media)
+        engine.setMediaSource(source, item.positionMs)
+        engine.prepare()
+        engine.play()
+        changed?.invoke()
+    }
+
+    private fun downloaded(item: Episode, uri: String, start: Boolean) {
+        rows = rows.map { if (it.videoId == item.videoId) it.copy(audioUri = uri) else it }
+        val updated = rows.singleOrNull { it.videoId == item.videoId } ?: return
+        scope.launch { db.queue().update(listOf(updated)) }
+        if (start || (updated.section == Section.CURRENT && engine.currentMediaItem == null)) select(updated.videoId)
+        replan()
+        changed?.invoke()
+    }
     var rows = emptyList<Episode>()
         private set
     val current get() = rows.singleOrNull { it.section == Section.CURRENT }
@@ -42,6 +89,7 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         db = Room.databaseBuilder(applicationContext, Library::class.java, "library.db").build()
+        downloads = AudioDownloads(this, scope, ::startPartial, ::downloaded)
         engine = ExoPlayer.Builder(this)
             .setAudioAttributes(AudioAttributes.DEFAULT, true)
             .setHandleAudioBecomingNoisy(true)
@@ -75,7 +123,9 @@ class PlaybackService : MediaSessionService() {
                 options = PlaybackOptions(prefs.getInt("$user.speed", 10), prefs.getInt("$user.back", 15),
                     prefs.getInt("$user.forward", 30), prefs.getBoolean("$user.skip", false))
                 window = AudioWindow(prefs.getInt("$user.aheadHours", 3), prefs.getInt("$user.historyHours", 3))
-                current?.let { load(it, false) }
+                mode = NetworkMode.entries.firstOrNull { it.name == prefs.getString("$user.network", null) } ?: NetworkMode.WIFI
+                current?.takeIf { it.audioUri != null }?.let { load(it, false) }
+                replan()
                 cleanHistory()
             }
             changed?.invoke()
@@ -87,6 +137,7 @@ class PlaybackService : MediaSessionService() {
                     changed?.invoke()
                 }
                 if (engine.isPlaying && now - lastSave >= 3000) {
+                    replan()
                     lastSave = now
                     savePosition()
                 }
@@ -109,6 +160,7 @@ class PlaybackService : MediaSessionService() {
 
     private fun savePosition() {
         val item = current ?: return
+        if (engine.currentMediaItem == null) return
         val ms = position.coerceIn(0, item.durationMs)
         rows = rows.map { if (it == item) item.copy(positionMs = ms) else it }
         scope.launch { db.queue().save(item.accountId, item.videoId, ms) }
@@ -119,6 +171,7 @@ class PlaybackService : MediaSessionService() {
         scope.launch { db.queue().update(next) }
         val active = current
         cleanHistory()
+        replan()
         if (active == null) {
             engine.pause()
             engine.clearMediaItems()
@@ -127,6 +180,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     fun select(id: String) {
+        downloads.cancelSelection()
         savePosition()
         change(rows.select(id))
     }
@@ -137,12 +191,14 @@ class PlaybackService : MediaSessionService() {
         rows = rows.map { if (it == found) heard else it }
         scope.launch { db.queue().update(listOf(heard)) }
         cleanHistory()
+        replan()
         changed?.invoke()
     }
 
     fun sort(value: Order) {
         order = value
         prefs.edit().putString(user, order.name).apply()
+        replan()
         changed?.invoke()
     }
 
@@ -151,6 +207,7 @@ class PlaybackService : MediaSessionService() {
         prefs.edit().putInt("$user.aheadHours", value.aheadHours)
             .putInt("$user.historyHours", value.historyHours).apply()
         cleanHistory()
+        replan()
         changed?.invoke()
     }
 
@@ -218,6 +275,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        downloads.close()
         scope.cancel()
         session.release()
         engine.release()

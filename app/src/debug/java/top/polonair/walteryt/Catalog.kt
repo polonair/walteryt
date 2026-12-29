@@ -6,7 +6,7 @@ internal suspend fun prepareCatalog(db: Library): Account {
     val account = Account("offline-fixture")
     val dao = db.queue()
     db.withTransaction {
-        val titles = listOf("Открытие сезона", "Сигнал маяка", "Ночная смена", "Первые лучи")
+        val titles = listOf("Открытие сезона", "Сигнал маяка", "Ночная смена", "Первые лучи", "Тест загрузки")
         dao.add(titles.mapIndexed { i, title ->
             Episode(account.id, "episode-$i", title, "Радиолаборатория", i.toLong(), 90000,
                 when (i) {
@@ -14,7 +14,7 @@ internal suspend fun prepareCatalog(db: Library): Account {
                     1 -> Section.CURRENT
                     else -> Section.NEXT
                 }, heardMs = if (i == 0) 1L else null,
-                audioUri = "asset:///signal.wav")
+                audioUri = if (i == 4) null else "asset:///signal.wav")
         })
         val other = Episode("another", "episode-1", "Other", "Test", 0, 90000, positionMs = 321)
         dao.add(listOf(other))
@@ -23,3 +23,8 @@ internal suspend fun prepareCatalog(db: Library): Account {
     }
     return account
 }
+
+// A runner can supply this generated WAV via adb reverse during transfer checks.
+internal fun sourceFor(item: Episode): AudioSource? =
+    if (item.videoId == "episode-4") AudioSource(java.net.URL("http://127.0.0.1:8766/signal.wav"),
+        1440044, "\"signal-v1\"") else null
