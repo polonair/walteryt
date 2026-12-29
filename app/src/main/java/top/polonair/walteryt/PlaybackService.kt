@@ -30,6 +30,8 @@ class PlaybackService : MediaSessionService() {
         private set
     var options = PlaybackOptions()
         private set
+    var window = AudioWindow()
+        private set
     val timer = SleepTimer()
     val position get() = engine.currentPosition
     val playing get() = engine.playWhenReady
@@ -72,7 +74,9 @@ class PlaybackService : MediaSessionService() {
                 order = Order.entries.firstOrNull { it.name == prefs.getString(user, null) } ?: Order.SHORTEST
                 options = PlaybackOptions(prefs.getInt("$user.speed", 10), prefs.getInt("$user.back", 15),
                     prefs.getInt("$user.forward", 30), prefs.getBoolean("$user.skip", false))
+                window = AudioWindow(prefs.getInt("$user.aheadHours", 3), prefs.getInt("$user.historyHours", 3))
                 current?.let { load(it, false) }
+                cleanHistory()
             }
             changed?.invoke()
             while (isActive) {
@@ -114,6 +118,7 @@ class PlaybackService : MediaSessionService() {
         rows = next
         scope.launch { db.queue().update(next) }
         val active = current
+        cleanHistory()
         if (active == null) {
             engine.pause()
             engine.clearMediaItems()
@@ -131,6 +136,7 @@ class PlaybackService : MediaSessionService() {
         val heard = found.toHistory(System.currentTimeMillis(), false)
         rows = rows.map { if (it == found) heard else it }
         scope.launch { db.queue().update(listOf(heard)) }
+        cleanHistory()
         changed?.invoke()
     }
 
@@ -138,6 +144,31 @@ class PlaybackService : MediaSessionService() {
         order = value
         prefs.edit().putString(user, order.name).apply()
         changed?.invoke()
+    }
+
+    fun setWindow(value: AudioWindow) {
+        window = value
+        prefs.edit().putInt("$user.aheadHours", value.aheadHours)
+            .putInt("$user.historyHours", value.historyHours).apply()
+        cleanHistory()
+        changed?.invoke()
+    }
+
+    private fun cleanHistory() {
+        val snapshot = rows.ordered(order)
+        val policy = window
+        if (policy.expiredHistory(snapshot).isEmpty()) return
+        val directory = java.io.File(filesDir, "audio/" + android.net.Uri.encode(user))
+        scope.launch {
+            val cleaned = withContext(Dispatchers.IO) { policy.prune(snapshot, directory) }
+            val removed = snapshot.zip(cleaned).filter { (before, after) -> before.audioUri != after.audioUri }
+                .map { it.first.videoId }.toSet()
+            if (removed.isNotEmpty()) {
+                rows = rows.map { if (it.videoId in removed) it.copy(audioUri = null) else it }
+                db.queue().update(rows.filter { it.videoId in removed })
+                changed?.invoke()
+            }
+        }
     }
 
     fun configure(value: PlaybackOptions) {

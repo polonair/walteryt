@@ -36,7 +36,7 @@ See the `public` job log for the results.
 
 ## Offline playback preview
 
-The debug APK from the **Android** workflow includes a synthetic queue and a 90-second test tone generated in Actions. Open the queue below the update controls and tap Play. Tap the current title to open player controls. Playback in this initial preview pauses when the screen leaves the foreground. Production builds omit both the synthetic catalog and the signal.
+The debug APK from the **Android** workflow includes a synthetic queue and a 90-second test tone generated in Actions. Open the queue below the update controls and tap Play. Tap the current title to open player controls. Playback runs in a Media3 service and continues when the screen is off. Long-press either seek button to change its interval. The player also offers playback speed, a sleep timer and two headset modes. Production builds omit both the synthetic catalog and the signal.
 
 By default the shortest upcoming episodes appear first. Tap the sort control to cycle through the four orders. Long-press an upcoming item to move it to history without resetting its position.
 

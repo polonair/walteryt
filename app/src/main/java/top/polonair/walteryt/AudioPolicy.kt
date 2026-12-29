@@ -34,3 +34,17 @@ data class AudioWindow(val aheadHours: Int = 3, val historyHours: Int = 3) {
         return history.drop(retained.size).filter { it.audioUri != null }
     }
 }
+
+// Unlink only unreferenced files owned by this account. Never delete assets or shared files.
+fun AudioWindow.prune(rows: List<Episode>, directory: java.io.File): List<Episode> {
+    val expired = expiredHistory(rows).toSet()
+    val retained = rows.filterNot { it in expired }.mapNotNull { it.audioUri }.toSet()
+    return rows.map { item ->
+        val uri = item.audioUri ?: return@map item
+        if (item !in expired || uri in retained || !uri.startsWith("file:")) return@map item
+        val file = java.io.File(java.net.URI(uri)).canonicalFile
+        if (file.parentFile == directory.canonicalFile && (!file.exists() || file.isFile && file.delete())) {
+            item.copy(audioUri = null)
+        } else item
+    }
+}

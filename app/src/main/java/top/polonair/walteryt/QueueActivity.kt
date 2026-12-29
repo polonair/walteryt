@@ -162,6 +162,17 @@ class QueueActivity : ComponentActivity() {
             }
         } else {
             list.label("Очередь", 28f).setTypeface(null, Typeface.BOLD)
+            list.button("Хранение аудио") {
+                val window = playback.window
+                AlertDialog.Builder(this).setTitle("Хранение аудио")
+                    .setItems(arrayOf("Загрузка · ${window.aheadHours} ч", "История · ${window.historyHours} ч")) { _, i ->
+                        if (i == 0) choose("Загрузка, часы", 1..24, window.aheadHours) {
+                            playback.setWindow(window.copy(aheadHours = it))
+                        } else choose("История, часы", 1..24, window.historyHours) {
+                            playback.setWindow(window.copy(historyHours = it))
+                        }
+                    }.show()
+            }
             if (rows.isEmpty()) list.label("Пока нет выпусков", 16f)
             val sorted = rows.ordered(order)
             for ((section, title) in listOf(Section.HISTORY to "Прослушано", Section.CURRENT to "Сейчас", Section.NEXT to "Далее")) {

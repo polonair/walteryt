@@ -38,4 +38,20 @@ class AudioPolicyTest {
             assertEquals("1", expired.last().videoId)
         }
     }
+
+    @Test fun pruningRemovesOnlyExpiredAudioEvenAfterResorting() {
+        val dir = kotlin.io.path.createTempDirectory().toFile()
+        try {
+            val files = (1..5).map { java.io.File(dir, "$it.wav").apply { writeText("audio") } }
+            val rows = files.mapIndexed { i, file ->
+                val item = episode(i).copy(audioUri = file.toURI().toString())
+                if (i < 3) item.toHistory(i.toLong(), false) else item
+            }
+            val kept = AudioWindow(historyHours = 1).prune(rows.ordered(Order.NEWEST), dir)
+            assertEquals(listOf(false, false, true, true, true), files.map { it.exists() })
+            assertEquals(rows[0].copy(audioUri = null), kept.first())
+            assertEquals(rows.size, kept.size)
+            assertEquals(setOf(rows[3], rows[4]), kept.takeLast(2).toSet())
+        } finally { dir.deleteRecursively() }
+    }
 }
