@@ -34,6 +34,7 @@ internal object PublicAudio {
             }
             conn.outputStream.use { it.write(body) }
             val code = conn.responseCode
+            if (code == 403 && token != null) throw signedDenial(conn)
             if (code != 200) throw httpProblem(if (token == null) "Плеер YouTube" else "TV · аккаунт", code, conn.getHeaderField("Retry-After"))
             return JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
         } finally { conn.disconnect() }

@@ -24,7 +24,7 @@ class AccountPanel(private val activity: Activity, private val column: LinearLay
     }
     private val logout = button {
         synchronized(prefs) {
-            prefs.edit().remove("email").remove("pending").remove("playerAuth").remove("session").remove("channel").remove("title")
+            prefs.edit().remove("email").remove("pending").remove("playerAuth").remove("playerError").remove("playerPaused").remove("session").remove("channel").remove("title")
                 .remove("expired").remove("status").apply()
         }
         WorkManager.getInstance(activity).cancelUniqueWork("subscriptions")
@@ -33,7 +33,7 @@ class AccountPanel(private val activity: Activity, private val column: LinearLay
     }.apply { text = "Выйти из YouTube" }
     private val player = button {
         if (prefs.getBoolean("playerAuth", false)) {
-            prefs.edit().remove("playerAuth").apply()
+            prefs.edit().remove("playerAuth").remove("playerError").remove("playerPaused").apply()
         } else {
             AlertDialog.Builder(activity).setTitle("Вход в плеер YouTube")
                 .setMessage("WalterYT будет отправлять токен выбранного аккаунта на www.youtube.com при запросе аудиоформатов. Запросы могут быть связаны с вашим аккаунтом. Поддержка экспериментальная.")
@@ -66,7 +66,7 @@ class AccountPanel(private val activity: Activity, private val column: LinearLay
     private fun render() {
         val active = prefs.contains("session")
         val expired = prefs.getBoolean("expired", false)
-        info.text = listOfNotNull(prefs.getString("title", null), prefs.getString("status", null)).joinToString("\n")
+        info.text = listOfNotNull(prefs.getString("title", null), prefs.getString("status", null), prefs.getString("playerError", null)).joinToString("\n")
         login.text = if (expired) "Войти повторно" else "Войти в YouTube"
         login.visibility = if (!active || expired) 0 else 8
         player.visibility = if (active && !expired) 0 else 8
@@ -100,7 +100,7 @@ class AccountPanel(private val activity: Activity, private val column: LinearLay
 
     private fun connected() {
         val email = prefs.getString("pending", null) ?: return
-        val edit = prefs.edit().remove("pending").putString("email", email)
+        val edit = prefs.edit().remove("playerError").remove("playerPaused").remove("pending").putString("email", email)
             .putString("session", UUID.randomUUID().toString()).putBoolean("expired", false)
             .putString("status", "Ожидаем фоновую синхронизацию")
         if (email != prefs.getString("email", null)) {

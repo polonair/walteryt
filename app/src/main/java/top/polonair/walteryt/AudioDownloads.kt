@@ -193,9 +193,12 @@ class AudioDownloads(
         val network = connection()
         val now = System.currentTimeMillis()
         val selected = manual?.takeIf { allowed(it) && policy.permission(network, true, consent) == Permission.ALLOWED }
+        val paused = !BuildConfig.DEBUG && context.session.getBoolean("playerAuth", false) &&
+            context.session.getBoolean("playerPaused", false)
         val candidates = when {
             networkBlocked -> emptyList()
             selected != null -> listOf(selected)
+            paused -> emptyList()
             policy.permission(network, false, false) == Permission.ALLOWED ->
                 window.downloads(ordered) { item ->
                     !BuildConfig.DEBUG && limits.getLong(itemKey(item), 0) > now
@@ -220,6 +223,7 @@ class AudioDownloads(
                 waitFor(next)
             } else {
                 wakeup?.cancel()
+                if (paused) status = context.session.getString("playerError", null).orEmpty()
             }
             return
         }
@@ -241,6 +245,9 @@ class AudioDownloads(
                         sourceFor(wanted, context) ?: throw AudioProblem("Источник недоступен")
                     }
                 }
+                ensureActive()
+                if (!BuildConfig.DEBUG && context.session.contains("playerError"))
+                    context.session.edit().remove("playerError").remove("playerPaused").apply()
                 site = "Аудио · ${source.url.host}"
                 ensureActive()
                 transfers.download(source, target, { validate(it, wanted) }, { issue, wait ->
@@ -278,6 +285,11 @@ class AudioDownloads(
                 val issue = networkIssue(e)
                 status = if (issue != null) "$site · ${issue.label}. Нажмите выпуск для повтора."
                     else (e as? AudioProblem)?.explanation ?: "Ошибка загрузки · ${e.javaClass.simpleName}"
+                if (e is SignedPlayerFailure && allowed(wanted) && context.session.getBoolean("playerAuth", false)) {
+                    val pause = e.denial.pauseAutomatic
+                    if (pause) status += ". Автозагрузка на паузе"
+                    context.session.edit().putString("playerError", status).putBoolean("playerPaused", pause).apply()
+                }
                 active = null
                 clearProgress()
                 if (issue != null || BuildConfig.DEBUG) networkBlocked = true else record(wanted, e)
