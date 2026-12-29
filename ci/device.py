@@ -1,4 +1,5 @@
 """Drive the installed app from outside its process, including the system installer."""
+import atexit
 import re
 import subprocess as sp
 import sys
@@ -52,6 +53,7 @@ if mode == "debug":
     click("Проверить обновления")
     find("Не удалось получить обновление.*")
     server = sp.Popen([sys.executable, "-m", "http.server", "8765", "--directory", "site"])
+    atexit.register(server.terminate)
     time.sleep(1)
 click("Проверить обновления")
 find("Доступна версия 0.1.1", timeout=90)
@@ -70,7 +72,7 @@ for _ in range(60):
     time.sleep(1)
 else:
     raise RuntimeError("Package was not updated")
-launch()
+click("Open|Открыть")
 find("Версия 0.1.1 · Сборка 2")
 assert find("Первый запуск: .*") == first
 click("Проверить обновления")
