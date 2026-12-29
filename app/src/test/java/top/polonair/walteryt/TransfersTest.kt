@@ -1,6 +1,6 @@
 package top.polonair.walteryt
 
-import com.sun.net.httpserver.HttpServer
+import java.net.ServerSocket
 import java.net.InetSocketAddress
 import java.net.URL
 import java.util.concurrent.atomic.AtomicInteger
@@ -21,29 +21,39 @@ class TransfersTest {
     }
 
     @Test fun sequentialAndResumable() = runBlocking {
-        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val server = ServerSocket().apply { bind(InetSocketAddress("127.0.0.1", 0)) }
         val executor = Executors.newCachedThreadPool()
         val dir = kotlin.io.path.createTempDirectory().toFile()
         val data = ByteArray(240000) { it.toByte() }
         val offsets = java.util.concurrent.CopyOnWriteArrayList<Int>()
         val active = AtomicInteger()
         val peak = AtomicInteger()
-        server.executor = executor
-        server.createContext("/") { exchange ->
-            val start = exchange.requestHeaders.getFirst("Range")?.removePrefix("bytes=")?.dropLast(1)?.toInt() ?: 0
-            offsets.add(start)
-            peak.accumulateAndGet(active.incrementAndGet(), ::maxOf)
-            try {
-                Thread.sleep(100)
-                exchange.responseHeaders.set("ETag", "\"track\"")
-                exchange.responseHeaders.set("Content-Range", "bytes $start-${data.lastIndex}/${data.size}")
-                exchange.sendResponseHeaders(if (start == 0) 200 else 206, (data.size - start).toLong())
-                exchange.responseBody.use { it.write(data, start, data.size - start) }
-            } finally { active.decrementAndGet(); exchange.close() }
+        executor.submit {
+            while (!server.isClosed) {
+                val client = server.accept()
+                executor.submit {
+                    client.use {
+                        val input = it.getInputStream().bufferedReader()
+                        val headers = generateSequence { input.readLine() }.takeWhile { line -> line.isNotEmpty() }.toList()
+                        val range = headers.find { line -> line.startsWith("Range:", true) }
+                        val start = range?.substringAfter("bytes=")?.substringBefore("-")?.toInt() ?: 0
+                        offsets.add(start)
+                        peak.accumulateAndGet(active.incrementAndGet(), ::maxOf)
+                        try {
+                            Thread.sleep(100)
+                            val status = if (start == 0) "200 OK" else "206 Partial Content"
+                            val response = "HTTP/1.1 $status\r\nConnection: close\r\nETag: \"track\"\r\n" +
+                                "Content-Range: bytes $start-${data.lastIndex}/${data.size}\r\n" +
+                                "Content-Length: ${data.size - start}\r\n\r\n"
+                            it.getOutputStream().write(response.toByteArray())
+                            it.getOutputStream().write(data, start, data.size - start)
+                        } finally { active.decrementAndGet() }
+                    }
+                }
+            }
         }
-        server.start()
         try {
-            val src = AudioSource(URL("http://127.0.0.1:${server.address.port}/"), data.size.toLong(), "\"track\"")
+            val src = AudioSource(URL("http://127.0.0.1:${server.localPort}/"), data.size.toLong(), "\"track\"")
             val file = dir.resolve("first")
             val interrupted = launch {
                 Transfers().download(src, file) { cancel() }
@@ -62,7 +72,7 @@ class TransfersTest {
             assertTrue(offset in offsets)
             assertEquals(1, peak.get())
         } finally {
-            server.stop(0)
+            server.close()
             executor.shutdownNow()
             dir.deleteRecursively()
         }
