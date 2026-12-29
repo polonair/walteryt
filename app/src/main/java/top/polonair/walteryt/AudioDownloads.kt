@@ -9,7 +9,6 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.Uri
 import java.io.File
-import java.io.IOException
 import kotlinx.coroutines.*
 
 class AudioDownloads(
@@ -61,10 +60,18 @@ class AudioDownloads(
         }
     }
 
-    init { manager.registerDefaultNetworkCallback(listener) }
+    private val sessionListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == "expired" || key == "channel") schedule()
+    }
+
+    init {
+        manager.registerDefaultNetworkCallback(listener)
+        if (!BuildConfig.DEBUG) context.session.registerOnSharedPreferenceChangeListener(sessionListener)
+    }
 
     fun close() {
         manager.unregisterNetworkCallback(listener)
+        context.session.unregisterOnSharedPreferenceChangeListener(sessionListener)
         running?.cancel()
         clearProgress()
     }
@@ -100,7 +107,6 @@ class AudioDownloads(
         private set
 
     private fun validate(file: File, item: Episode) {
-        if (BuildConfig.DEBUG) return
         val reader = android.media.MediaMetadataRetriever()
         try {
             reader.setDataSource(file.path)
@@ -112,20 +118,22 @@ class AudioDownloads(
         } finally { reader.release() }
     }
 
+    private fun allowed(item: Episode) = BuildConfig.DEBUG ||
+        (!context.session.getBoolean("expired", false) && context.session.getString("channel", null) == item.accountId)
+
     private fun schedule() {
         val network = connection()
-        val blocked = !BuildConfig.DEBUG && (context.session.getBoolean("expired", false) ||
-            context.session.getString("channel", null) == null)
         val wanted = when {
             manual == null && failures.size >= 5 -> null
-            blocked -> null
+            manual?.let { !allowed(it) } == true -> null
             manual != null && policy.permission(network, true, consent) == Permission.ALLOWED -> manual
             policy.permission(network, false, false) == Permission.ALLOWED ->
-                plan.firstOrNull { it.videoId !in failures && canResolve(it) }
+                plan.firstOrNull { it.videoId !in failures && allowed(it) && canResolve(it) }
             else -> null
         }
         if (active?.videoId == wanted?.videoId && running?.isActive == true) return
         running?.cancel()
+        if (active != null && wanted == null) status = "Загрузка приостановлена"
         clearProgress()
         active = wanted ?: run { active = null; return }
         val directory = File(context.filesDir, "audio/" + Uri.encode(wanted.accountId))

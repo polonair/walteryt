@@ -50,7 +50,11 @@ The emulator checks an upgrade from the original bootstrap, playback with the sc
 
 ## YouTube preview
 
-The signed preview requires Google Play services and an account listed as a test user in the Google Auth Platform project while consent is in testing. Select **Войти в YouTube**, choose the account and approve read-only access. The first background sync starts after consent. Check the subscription count on the home screen and open **Открыть очередь**. Tapping a publication opens YouTube. The preview does not download YouTube audio.
+The signed preview requires Google Play services and an account listed as a test user in the Google Auth Platform project while consent is in testing. Select **Войти в YouTube**, choose the account and approve read-only access. The first background sync starts after consent. Check the subscription count on the home screen and open **Открыть очередь**. Tap a publication to request playback. Long-press an upcoming item to open it in YouTube. Only download material you have permission to store.
+
+The experimental audio resolver uses a separate public player request without OAuth or account cookies. It accepts direct HTTPS audio URLs with known lengths and no DRM. It chooses the lowest bitrate marked original and treats an entirely unlabelled set of audio formats as one source language. That assumption cannot verify the original language. A sign-in requirement, missing direct URL or unsupported player response can prevent playback. No signature transformation is implemented.
+
+The playback service queues downloads while active, using Wi-Fi by default. After five failed items automatic selection pauses until the connection changes or the service restarts. A manual selection can retry an item. The app checks file length and media duration before marking it ready. Resume requires matching video, format, track, revision and byte count.
 
 The Android OAuth client is identified by the package name and signing certificate. No client secret, API key or user token belongs in the repository. Google Play services supplies short-lived access tokens. The app keeps the selected account name and channel ID in private app storage. Signing out stops sync and hides local channel data. It does not revoke the Google grant or erase the local catalog.
 

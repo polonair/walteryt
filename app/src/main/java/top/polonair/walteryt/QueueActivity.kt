@@ -91,12 +91,7 @@ class QueueActivity : ComponentActivity() {
     }
 
     private fun requestAudio(item: Episode) {
-        if (!canResolve(item)) {
-            val link = youtubeLink(item.videoId, item.positionMs) ?: return
-            try { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(link))) }
-            catch (_: ActivityNotFoundException) { Toast.makeText(this, "Не удалось открыть YouTube", Toast.LENGTH_SHORT).show() }
-            return
-        }
+        if (!canResolve(item)) return openVideo(item)
         fun download(consent: Boolean) {
             if (android.os.Build.VERSION.SDK_INT >= 33 &&
                 checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
@@ -114,10 +109,19 @@ class QueueActivity : ComponentActivity() {
         }
     }
 
+    private fun openVideo(item: Episode) {
+        val link = youtubeLink(item.videoId, item.positionMs) ?: return
+        try { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(link))) }
+        catch (_: ActivityNotFoundException) { Toast.makeText(this, "Не удалось открыть YouTube", Toast.LENGTH_SHORT).show() }
+    }
+
     private fun moveToHistory(item: Episode) {
         AlertDialog.Builder(this)
             .setTitle(item.title)
             .setMessage("Переместить выпуск в историю? Позиция сохранится.")
+            .apply {
+                if (!BuildConfig.DEBUG) setNeutralButton("Открыть в YouTube") { _, _ -> openVideo(item) }
+            }
             .setNegativeButton("Отмена", null)
             .setPositiveButton("В историю") { _, _ ->
                 playback.archive(item.videoId)
