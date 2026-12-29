@@ -9,7 +9,7 @@ import com.google.android.gms.auth.api.identity.Identity
 import java.time.LocalDate
 import java.util.UUID
 
-class AccountPanel(private val activity: Activity, column: LinearLayout) {
+class AccountPanel(private val activity: Activity, private val column: LinearLayout) {
     private val prefs = activity.session
     private val client = Identity.getAuthorizationClient(activity)
     private val info = TextView(activity).also { column.addView(it) }
@@ -24,7 +24,7 @@ class AccountPanel(private val activity: Activity, column: LinearLayout) {
     }
     private val logout = button {
         synchronized(prefs) {
-            prefs.edit().remove("email").remove("session").remove("channel").remove("title")
+            prefs.edit().remove("email").remove("pending").remove("session").remove("channel").remove("title")
                 .remove("expired").remove("status").apply()
         }
         WorkManager.getInstance(activity).cancelUniqueWork("subscriptions")

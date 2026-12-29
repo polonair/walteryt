@@ -218,7 +218,8 @@ class QueueActivity : ComponentActivity() {
                         }
                     }.show()
             }
-            if (rows.isEmpty()) list.label("Пока нет выпусков", 16f)
+            if (rows.isEmpty()) list.label(if (BuildConfig.DEBUG) "Пока нет выпусков" else
+                session.getString("status", "Войдите в YouTube на главном экране") ?: "Пока нет выпусков", 16f)
             val sorted = rows.ordered(order)
             for ((section, title) in listOf(Section.HISTORY to "Прослушано", Section.CURRENT to "Сейчас", Section.NEXT to "Далее")) {
                 val group = sorted.filter { it.section == section }

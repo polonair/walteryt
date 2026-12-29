@@ -47,3 +47,13 @@ To repeat the checks, run **Android** from GitHub Actions on the desired branch.
 The debug queue contains four entries that share the generated signal. Only the Actions emulator enables a fifth entry backed by the runner’s loopback server. Storage settings let you configure the forward buffer and history retention separately, from 1 to 24 hours each. Long-press an upcoming item to move it to history. The queue remembers its sort order and the player remembers playback speed.
 
 The emulator checks an upgrade from the original bootstrap, playback with the screen off, and an in-app update between player builds. The CI transfer fixture streams a WAV file while the same download writes it to disk. No Google account, OAuth credentials or production media source are included. Playback history and positions remain local. The public YouTube Data API does not expose a supported two-way watch history and resume-position interface.
+
+## YouTube preview
+
+The signed preview requires Google Play services and an account listed as a test user in the Google Auth Platform project while consent is in testing. Select **Войти в YouTube**, choose the account and approve read-only access. The first background sync starts after consent. Check the subscription count on the home screen and open **Открыть очередь**. Tapping a publication opens YouTube. The preview does not download YouTube audio.
+
+The Android OAuth client is identified by the package name and signing certificate. No client secret, API key or user token belongs in the repository. Google Play services supplies short-lived access tokens. The app keeps the selected account name and channel ID in private app storage. Signing out stops sync and hides local channel data. It does not revoke the Google grant or erase the local catalog.
+
+The default sync period is one hour. WorkManager may defer work. Opening the app does not fetch the catalog. Each sync looks up the current channel, paginates subscriptions, batches channels and video details, and scans upload playlists until an entire page predates the cutoff. This optimization may miss out-of-order publications. Very large subscriptions can exhaust API quota. Private or missing entries are not treated as proof of deletion.
+
+For a signed test build, dispatch **Android** on main with the YouTube preview option. The workflow retains the signed APK for seven days without creating a release. This preview uses the installed stable version code so the next higher stable code can update it.
