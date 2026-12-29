@@ -22,6 +22,11 @@ import java.util.*
 import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
+    private var accountPanel: AccountPanel? = null
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        accountPanel?.result(requestCode, resultCode, data)
+    }
     private val worker = Executors.newSingleThreadExecutor()
     private val installed by lazy { packageManager.getPackageInfo(packageName, PackageManager.GET_SIGNING_CERTIFICATES) }
     private val releases = if (BuildConfig.DEBUG) "http://127.0.0.1:8765" else
@@ -71,6 +76,7 @@ class MainActivity : Activity() {
             isAllCaps = false
             setOnClickListener { startActivity(Intent(this@MainActivity, QueueActivity::class.java)) }
         })
+        if (!BuildConfig.DEBUG) accountPanel = AccountPanel(this, column)
         setContentView(ScrollView(this).apply {
             isFillViewport = true
             setBackgroundColor(ink)
@@ -186,6 +192,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        accountPanel?.close()
         worker.shutdownNow()
         super.onDestroy()
     }

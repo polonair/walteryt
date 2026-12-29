@@ -75,6 +75,12 @@ class QueueActivity : ComponentActivity() {
     }
 
     private fun requestAudio(item: Episode) {
+        if (sourceFor(item) == null) {
+            val link = youtubeLink(item.videoId, item.positionMs) ?: return
+            try { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(link))) }
+            catch (_: ActivityNotFoundException) { Toast.makeText(this, "Не удалось открыть YouTube", Toast.LENGTH_SHORT).show() }
+            return
+        }
         fun download(consent: Boolean) {
             if (android.os.Build.VERSION.SDK_INT >= 33 &&
                 checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
@@ -221,7 +227,7 @@ class QueueActivity : ComponentActivity() {
                     }
                 }
                 group.forEach { item ->
-                    list.label(item.title, 19f).apply {
+                    list.label(if (BuildConfig.DEBUG) item.title else item.title + "\n" + item.channel + " · " + (if (item.availability == Availability.WAITING) "Эфир" else "%d:%02d".format(item.durationMs / 60000, item.durationMs / 1000 % 60)), 19f).apply {
                         setPadding(0, pad, 0, pad)
                         if (section == Section.NEXT) {
                             setOnLongClickListener { moveToHistory(item); true }

@@ -1,7 +1,6 @@
 package top.polonair.walteryt
 
 
-// The production account will be supplied by the sign-in flow.
-internal suspend fun prepareCatalog(db: Library, context: android.content.Context): Account? = null
+internal suspend fun prepareCatalog(db: Library, context: android.content.Context): Account? = context.session.getString("channel", null)?.let { Account(it) }
 
 internal fun sourceFor(item: Episode): AudioSource? = null
