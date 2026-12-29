@@ -1,17 +1,35 @@
 # WalterYT
 
-Пробная версия для проверки установки и обновлений на Android 9+ (API 28). Плеер и интеграция с YouTube пока отсутствуют.
+WalterYT is an Android app for listening to YouTube videos as podcasts. The current preview supports installation and in-app updates on Android 9 (API 28) or later. Audio playback and YouTube integration are still in development.
 
-Сборки и тесты выполняются только в GitHub Actions. Процесс Android запускается при push и pull request из чистой копии репозитория. Используются JDK 17, Gradle 8.11.1, Android Gradle Plugin 8.9.2, Kotlin 2.1.20, compileSdk и targetSdk 35. Результаты тестов и отладочный APK находятся в артефакте checks.
+## Install and update
 
-## Установка
+Download [WalterYT.apk from the latest release](https://github.com/polonair/walteryt/releases/latest/download/WalterYT.apk) and open it on your Android device.
 
-Скачайте WalterYT.apk из [стабильного выпуска](https://github.com/polonair/walteryt/releases/latest) и откройте его на Android. Для обновления нажмите «Проверить обновления», затем «Скачать обновление» и «Установить обновление». Если Android запросит разрешение установки из WalterYT, откройте соответствующую настройку, вернитесь и повторите установку. Подтвердите обновление в системном диалоге. Удалять приложение не требуется.
+The app currently uses a Russian interface. To update it without losing your data:
 
-Клиент сверяет размер и SHA-256, идентификатор пакета, версию и сертификат. Установленные сборки отладки предназначены только для проверок Actions и используют имитацию источника обновлений. Для обычной установки используйте подписанный файл из Releases.
+1. Tap **Check for updates**.
+2. If a newer version is available, tap **Download update**, then **Install update**.
+3. If Android asks for permission, allow WalterYT to install apps from this source, return to WalterYT, and tap **Install update** again.
+4. Confirm the update in the Android installer.
 
-## Выпуск
+WalterYT verifies the APK size, SHA-256 checksum, package ID, version, and signing certificate before opening the installer.
 
-Пакет `top.polonair.walteryt`. Для новой версии увеличьте versionCode и измените versionName в app/build.gradle. Тег vX.Y.Z должен совпадать с versionName. Процесс Android проверяет приложение на эмуляторе, затем собирает релиз. Только задание publish для тега получает секреты окружения release (SIGNING_STORE в base64 и SIGNING_PASSWORD). Оно проверяет сертификат, формирует update.json по данным APK и сверяет оба загруженных файла до открытия черновика для пользователей.
+## Builds and tests
 
-Для первых двух выпусков процесс Published APK в режиме first проверяет чистую установку 0.1.0, в режиме upgrade проверяет переход с 0.1.0 на 0.1.1 через системный диалог. Отчёт доступен в журнале задания public.
+All builds and tests run exclusively in GitHub Actions. The **Android** workflow starts from a clean checkout on pushes and pull requests. It uses JDK 17, Gradle 8.11.1, Android Gradle Plugin 8.9.2, Kotlin 2.1.20, and Android SDK 35 for both compilation and targeting.
+
+The `checks` artifact contains unit test results and a debug APK. Debug builds use a simulated update source. For regular use, install the signed APK from GitHub Releases.
+
+## Releases
+
+Keep the package ID `top.polonair.walteryt` and signing key unchanged across releases. Increase `versionCode` and set `versionName` in `app/build.gradle`. For version `X.Y.Z`, push the matching tag `vX.Y.Z`.
+
+The **Android** workflow checks the app on an emulator before building the release APK. Only the tag-triggered `publish` job receives the `release` environment secrets, `SIGNING_STORE` (Base64-encoded keystore) and `SIGNING_PASSWORD`. It verifies the signing certificate, generates `update.json` from the signed APK, and checks both uploaded files before publishing the draft release.
+
+The **Published APK** workflow supports two checks for the initial releases:
+
+- `first` installs version 0.1.0 on a clean emulator and checks that the first-launch timestamp survives a restart.
+- `upgrade` updates version 0.1.0 to 0.1.1 through the app and Android installer, then checks that the timestamp is unchanged.
+
+See the `public` job log for the results.

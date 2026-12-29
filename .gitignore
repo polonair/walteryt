@@ -7,6 +7,3 @@ local.properties
 *.keystore
 *.apk
 *.pem
-/agents/
-/openspec
-/.agents

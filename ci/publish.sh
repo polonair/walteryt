@@ -11,7 +11,7 @@ fi
 python ci/manifest.py WalterYT.apk "$tag" "$previous" > update.json
 cat update.json
 gh release create "$tag" --verify-tag --draft --title "WalterYT $tag" \
-  --notes "Пробный выпуск WalterYT для Android 9+. Проверка установки и обновлений. Плеер и YouTube пока недоступны." \
+  --notes "Preview release of WalterYT for Android 9 and later. This build supports installation and in-app updates. Audio playback and YouTube integration are still in development." \
   WalterYT.apk update.json
 gh release download "$tag" --dir staged --pattern WalterYT.apk --pattern update.json
 cmp staged/WalterYT.apk WalterYT.apk
