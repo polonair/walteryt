@@ -46,15 +46,20 @@ class AudioDownloads(
     private var plan = emptyList<Episode>()
     private val failures = mutableSetOf<String>()
     private var policy = NetworkMode.WIFI
-    private var lastConnection = Connection.NONE
+    private var lastNetwork: Network? = null
+    private var networkBlocked = false
     private val listener = object : ConnectivityManager.NetworkCallback() {
         override fun onLost(network: Network) = refresh()
         override fun onAvailable(network: Network) = refresh()
         override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) = refresh()
         private fun refresh() {
             scope.launch {
-                if (connection() != lastConnection) failures.clear()
-                lastConnection = connection()
+                val current = manager.activeNetwork
+                if (current != lastNetwork) {
+                    failures.clear()
+                    networkBlocked = false
+                    lastNetwork = current
+                }
                 schedule()
             }
         }
@@ -85,6 +90,7 @@ class AudioDownloads(
 
     fun request(item: Episode, allowedOnce: Boolean) {
         if (permission(allowedOnce) != Permission.ALLOWED || !canResolve(item)) return
+        networkBlocked = false
         manual = item
         consent = allowedOnce
         failures.remove(item.videoId)
@@ -124,6 +130,7 @@ class AudioDownloads(
     private fun schedule() {
         val network = connection()
         val wanted = when {
+            networkBlocked -> null
             manual == null && failures.size >= 5 -> null
             manual?.let { !allowed(it) } == true -> null
             manual != null && policy.permission(network, true, consent) == Permission.ALLOWED -> manual
@@ -140,13 +147,22 @@ class AudioDownloads(
         val target = File(directory, Uri.encode(wanted.videoId) + ".audio")
         running = scope.launch {
             var started = false
+            var site = "Плеер · www.youtube.com"
+            fun retry(issue: NetworkIssue, seconds: Int) {
+                status = "$site · ${issue.label}. Повтор через $seconds с"
+            }
             try {
                 status = "Ищем аудио · ${wanted.title}"
-                val source = withContext(Dispatchers.IO) {
-                    sourceFor(wanted) ?: throw AudioProblem("Источник недоступен")
+                val source = retryConnection(::retry) {
+                    withContext(Dispatchers.IO) {
+                        sourceFor(wanted) ?: throw AudioProblem("Источник недоступен")
+                    }
                 }
+                site = "Аудио · ${source.url.host}"
                 ensureActive()
-                transfers.download(source, target, { validate(it, wanted) }) { offset ->
+                transfers.download(source, target, { validate(it, wanted) }, { issue, wait ->
+                    withContext(Dispatchers.Main.immediate) { retry(issue, wait) }
+                }) { offset ->
                     scope.launch {
                         if (active == wanted && running?.isActive == true)
                             progress(wanted, (offset * 20 / source.length).toInt() * 5)
@@ -174,10 +190,12 @@ class AudioDownloads(
                 ready(wanted, Uri.fromFile(target).toString(), selected && !started)
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                status = (e as? AudioProblem)?.explanation ?: "Ошибка загрузки · ${e.javaClass.simpleName}"
                 ensureActive()
+                val issue = networkIssue(e)
+                status = if (issue != null) "$site · ${issue.label}. Нажмите выпуск для повтора."
+                    else (e as? AudioProblem)?.explanation ?: "Ошибка загрузки · ${e.javaClass.simpleName}"
                 active = null
-                failures.add(wanted.videoId)
+                if (issue != null) networkBlocked = true else failures.add(wanted.videoId)
                 if (started) failed(wanted)
                 if (manual?.videoId == wanted.videoId) {
                     manual = null

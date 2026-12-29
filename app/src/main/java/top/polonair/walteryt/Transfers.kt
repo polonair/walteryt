@@ -70,7 +70,8 @@ data class AudioSource(val url: URL, val length: Long, val etag: String?,
 class Transfers {
     companion object { private val lane = Mutex() }
 
-    suspend fun download(source: AudioSource, target: File, validate: (File) -> Unit = {}, progress: (Long) -> Unit = {}) =
+    internal suspend fun download(source: AudioSource, target: File, validate: (File) -> Unit = {},
+                         notice: suspend (NetworkIssue, Int) -> Unit = { _, _ -> }, progress: (Long) -> Unit = {}) =
         withContext(Dispatchers.IO) {
             lane.withLock {
                 val dir = requireNotNull(target.parentFile)
@@ -90,7 +91,7 @@ class Transfers {
                 var offset = part.length()
                 if (offset > source.length) throw IOException("Invalid partial length")
                 if (offset < source.length) {
-                    source.open(offset).use { input ->
+                    retryConnection(notice) { source.open(offset) }.use { input ->
                         part.outputStreamAppend().use { out ->
                             val bytes = ByteArray(32768)
                             while (offset < source.length) {

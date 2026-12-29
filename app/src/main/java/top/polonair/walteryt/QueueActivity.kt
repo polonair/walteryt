@@ -160,7 +160,7 @@ class QueueActivity : ComponentActivity() {
         queueScroll = if (detail) null else scroll
         if (offset > 0) scroll.post { scroll.scrollTo(0, offset) }
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
-        if (!BuildConfig.DEBUG) audioStatus = root.label(playback.downloads.status, 14f, mint).apply { maxLines = 2 }
+        if (!BuildConfig.DEBUG) audioStatus = root.label(playback.downloads.status, 14f, mint).apply { maxLines = 4 }
         val active = current
         val rows = playback.rows
         val order = playback.order

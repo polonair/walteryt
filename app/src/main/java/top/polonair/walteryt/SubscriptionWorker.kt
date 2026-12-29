@@ -47,6 +47,7 @@ class SubscriptionWorker(private val app: Context, params: WorkerParameters) : C
         if (prefs.getBoolean("expired", false)) return@withContext Result.success()
         val email = prefs.getString("email", null) ?: return@withContext Result.success()
         var stage = "Google"
+        val endpoint = CatalogEndpoint()
         try {
             status("Получаем подписки…")
             val auth = Identity.getAuthorizationClient(app).authorize(authorization(email)).await()
@@ -55,7 +56,7 @@ class SubscriptionWorker(private val app: Context, params: WorkerParameters) : C
                 status("Требуется повторный вход", true)
                 return@withContext Result.success()
             }
-            val api = YouTube { path, params -> checkSession(); stage = path; youtubeRequest(token, path, params) }
+            val api = YouTube { path, params -> checkSession(); stage = path; youtubeRequest(token, path, params, endpoint) }
             val (owner, title) = api.owner()
             synchronized(prefs) {
                 checkSession()
@@ -102,8 +103,16 @@ class SubscriptionWorker(private val app: Context, params: WorkerParameters) : C
             if (e.statusCode == 7) status("Нет связи с Google") else status("Повторите вход в Google (${e.statusCode})", true)
             Result.success()
         } catch (e: Exception) {
-            status("Сбой · $stage · ${e.javaClass.simpleName}. Повторим по расписанию.")
-            Result.success()
+            val issue = networkIssue(e)
+            val site = if (stage == "Google") stage else "$stage · ${endpoint.host}"
+            val message = if (issue == null) "Сбой · $stage · ${e.javaClass.simpleName}" else "$site · ${issue.label}"
+            if (issue?.retry == true && runAttemptCount < 2) {
+                status("$message. Повторим в фоне.")
+                Result.retry()
+            } else {
+                status("$message. Повторим по расписанию.")
+                Result.success()
+            }
         }
     }
 }

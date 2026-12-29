@@ -10,9 +10,13 @@ import javax.net.ssl.HttpsURLConnection
 
 class ApiFailure(val status: Int, val reason: String) : IOException()
 
-fun youtubeRequest(token: String, path: String, params: Map<String, String>): JSONObject {
+internal fun youtubeRequest(token: String, path: String, params: Map<String, String>, endpoint: CatalogEndpoint): JSONObject {
     val query = params.entries.joinToString("&") { it.key + "=" + URLEncoder.encode(it.value, "UTF-8") }
-    val conn = URL("https://www.googleapis.com/youtube/v3/$path?$query").openConnection() as HttpsURLConnection
+    return endpoint.read { host -> readCatalog(token, URL("https://$host/youtube/v3/$path?$query")) }
+}
+
+private fun readCatalog(token: String, url: URL): JSONObject {
+    val conn = url.openConnection() as HttpsURLConnection
     try {
         conn.instanceFollowRedirects = false
         conn.connectTimeout = 15000
