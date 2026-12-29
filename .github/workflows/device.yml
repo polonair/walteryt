@@ -1,0 +1,40 @@
+name: Published APK
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [first, upgrade]
+        required: true
+permissions:
+  contents: read
+jobs:
+  public:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download public APK without credentials
+        env:
+          MODE: ${{ inputs.mode }}
+        run: |
+          set -euo pipefail
+          sudo chmod 666 /dev/kvm
+          export PATH="$ANDROID_HOME/build-tools/35.0.0:$PATH"
+          mkdir assets
+          cd assets
+          for tag in v0.1.0 v0.1.1; do
+            for file in WalterYT.apk update.json; do
+              curl --retry 4 -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$file" -o "$file"
+            done
+            python ../ci/manifest.py WalterYT.apk "$tag" 0 > actual.json
+            cmp actual.json update.json
+            apksigner verify --print-certs WalterYT.apk | tee cert.txt
+            grep -Fi 'certificate SHA-256 digest: f5a9b6e6dbbf41480e0559759642001a2f95121d1dc1011ef179ae96b350924e' cert.txt
+            if [[ "$tag" == v0.1.0 ]]; then cp WalterYT.apk ../A.apk; fi
+            if [[ "$MODE" == first ]]; then break; fi
+          done
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 32
+          arch: x86_64
+          script: bash ci/emulator.sh ${{ inputs.mode }}
