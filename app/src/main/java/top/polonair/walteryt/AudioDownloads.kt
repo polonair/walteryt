@@ -16,13 +16,15 @@ class AudioDownloads(
     private val context: Context,
     private val scope: CoroutineScope,
     private val partial: (Episode, File, Long) -> Unit,
-    private val ready: (Episode, String, Boolean) -> Unit
+    private val ready: (Episode, String, Boolean) -> Unit,
+    private val failed: (Episode) -> Unit
 ) {
     private val manager = requireNotNull(context.getSystemService(ConnectivityManager::class.java))
     private val notices = requireNotNull(context.getSystemService(NotificationManager::class.java))
     private var percent = -1
 
     private fun progress(item: Episode, value: Int) {
+        status = "Загрузка $value% · ${item.title}"
         if (value == percent || !notices.areNotificationsEnabled()) return
         percent = value
         notices.createNotificationChannel(NotificationChannel("downloads", "Загрузка аудио", NotificationManager.IMPORTANCE_LOW))
@@ -45,13 +47,15 @@ class AudioDownloads(
     private var plan = emptyList<Episode>()
     private val failures = mutableSetOf<String>()
     private var policy = NetworkMode.WIFI
+    private var lastConnection = Connection.NONE
     private val listener = object : ConnectivityManager.NetworkCallback() {
         override fun onLost(network: Network) = refresh()
         override fun onAvailable(network: Network) = refresh()
         override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) = refresh()
         private fun refresh() {
             scope.launch {
-                failures.clear()
+                if (connection() != lastConnection) failures.clear()
+                lastConnection = connection()
                 schedule()
             }
         }
@@ -73,7 +77,7 @@ class AudioDownloads(
     fun permission(allowedOnce: Boolean) = policy.permission(connection(), true, allowedOnce)
 
     fun request(item: Episode, allowedOnce: Boolean) {
-        if (permission(allowedOnce) != Permission.ALLOWED || sourceFor(item) == null) return
+        if (permission(allowedOnce) != Permission.ALLOWED || !canResolve(item)) return
         manual = item
         consent = allowedOnce
         failures.remove(item.videoId)
@@ -92,25 +96,49 @@ class AudioDownloads(
         schedule()
     }
 
+    var status = ""
+        private set
+
+    private fun validate(file: File, item: Episode) {
+        if (BuildConfig.DEBUG) return
+        val reader = android.media.MediaMetadataRetriever()
+        try {
+            reader.setDataSource(file.path)
+            val actual = reader.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+            if (actual == null || actual <= 0 || kotlin.math.abs(actual - item.durationMs) > maxOf(3000L, item.durationMs / 100))
+                throw AudioProblem("Длительность аудио не совпадает с выпуском")
+        } catch (_: RuntimeException) {
+            throw AudioProblem("Не удалось прочитать аудиофайл")
+        } finally { reader.release() }
+    }
+
     private fun schedule() {
         val network = connection()
+        val blocked = !BuildConfig.DEBUG && (context.session.getBoolean("expired", false) ||
+            context.session.getString("channel", null) == null)
         val wanted = when {
+            manual == null && failures.size >= 5 -> null
+            blocked -> null
             manual != null && policy.permission(network, true, consent) == Permission.ALLOWED -> manual
             policy.permission(network, false, false) == Permission.ALLOWED ->
-                plan.firstOrNull { it.videoId !in failures && sourceFor(it) != null }
+                plan.firstOrNull { it.videoId !in failures && canResolve(it) }
             else -> null
         }
         if (active?.videoId == wanted?.videoId && running?.isActive == true) return
         running?.cancel()
         clearProgress()
         active = wanted ?: run { active = null; return }
-        val source = sourceFor(wanted) ?: return
         val directory = File(context.filesDir, "audio/" + Uri.encode(wanted.accountId))
         val target = File(directory, Uri.encode(wanted.videoId) + ".audio")
         running = scope.launch {
             var started = false
             try {
-                if (!target.exists() || target.length() != source.length) transfers.download(source, target) { offset ->
+                status = "Ищем аудио · ${wanted.title}"
+                val source = withContext(Dispatchers.IO) {
+                    sourceFor(wanted) ?: throw AudioProblem("Источник недоступен")
+                }
+                ensureActive()
+                transfers.download(source, target, { validate(it, wanted) }) { offset ->
                     scope.launch {
                         if (active == wanted && running?.isActive == true)
                             progress(wanted, (offset * 20 / source.length).toInt() * 5)
@@ -131,17 +159,22 @@ class AudioDownloads(
                     manual = null
                     consent = false
                 }
+                failures.remove(wanted.videoId)
                 active = null
                 plan = plan.filterNot { it.videoId == wanted.videoId }
+                status = ""
                 ready(wanted, Uri.fromFile(target).toString(), selected && !started)
-            } catch (_: IOException) {
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                status = (e as? AudioProblem)?.explanation ?: "Ошибка загрузки · ${e.javaClass.simpleName}"
                 ensureActive()
                 active = null
                 failures.add(wanted.videoId)
+                if (started) failed(wanted)
                 if (manual?.videoId == wanted.videoId) {
                     manual = null
                     consent = false
-                    android.widget.Toast.makeText(context, "Загрузка прервана", android.widget.Toast.LENGTH_SHORT).show()
+                    android.widget.Toast.makeText(context, status, android.widget.Toast.LENGTH_LONG).show()
                 }
                 schedule()
             }

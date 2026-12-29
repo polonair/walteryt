@@ -18,6 +18,7 @@ import kotlinx.coroutines.launch
 class QueueActivity : ComponentActivity() {
     private lateinit var playback: PlaybackService
     private var queueScroll: ScrollView? = null
+    private var audioStatus: TextView? = null
     private var syncStatus: TextView? = null
     private val catalogListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (!BuildConfig.DEBUG && !isFinishing) when (key) {
@@ -52,6 +53,11 @@ class QueueActivity : ComponentActivity() {
         lifecycleScope.launch {
             while (true) {
                 delay(500)
+                audioStatus?.let { label ->
+                    val status = playback.downloads.status
+                    if (label.text != status) label.text = status
+                    label.visibility = if (status.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE
+                }
                 if (::toggle.isInitialized) refresh()
             }
         }
@@ -85,7 +91,7 @@ class QueueActivity : ComponentActivity() {
     }
 
     private fun requestAudio(item: Episode) {
-        if (sourceFor(item) == null) {
+        if (!canResolve(item)) {
             val link = youtubeLink(item.videoId, item.positionMs) ?: return
             try { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(link))) }
             catch (_: ActivityNotFoundException) { Toast.makeText(this, "Не удалось открыть YouTube", Toast.LENGTH_SHORT).show() }
@@ -150,6 +156,7 @@ class QueueActivity : ComponentActivity() {
         queueScroll = if (detail) null else scroll
         if (offset > 0) scroll.post { scroll.scrollTo(0, offset) }
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        if (!BuildConfig.DEBUG) audioStatus = root.label(playback.downloads.status, 14f, mint).apply { maxLines = 2 }
         val active = current
         val rows = playback.rows
         val order = playback.order
@@ -243,7 +250,7 @@ class QueueActivity : ComponentActivity() {
                     }
                 }
                 group.forEach { item ->
-                    list.label(if (BuildConfig.DEBUG) item.title else item.title + "\n" + item.channel + " · " + (if (item.availability == Availability.WAITING) "Эфир" else "%d:%02d".format(item.durationMs / 60000, item.durationMs / 1000 % 60)), 19f).apply {
+                    list.label(if (BuildConfig.DEBUG) item.title else (if (item.audioUri != null) "✓ " else "") + item.title + "\n" + item.channel + " · " + (if (item.availability == Availability.WAITING) "Эфир" else "%d:%02d".format(item.durationMs / 60000, item.durationMs / 1000 % 60)), 19f).apply {
                         setPadding(0, pad, 0, pad)
                         if (section == Section.NEXT) {
                             setOnLongClickListener { moveToHistory(item); true }

@@ -29,3 +29,5 @@ internal suspend fun prepareCatalog(db: Library, context: android.content.Contex
 internal fun sourceFor(item: Episode): AudioSource? =
     if (item.videoId == "episode-4") AudioSource(java.net.URL("http://127.0.0.1:8766/signal.wav"),
         1440044, "\"signal-v1\"") else null
+
+internal fun canResolve(item: Episode) = sourceFor(item) != null

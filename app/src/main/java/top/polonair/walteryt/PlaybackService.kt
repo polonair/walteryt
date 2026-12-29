@@ -57,6 +57,7 @@ class PlaybackService : MediaSessionService() {
             androidx.media3.datasource.DataSource.Factory { GrowingAudio(file, length) }
         ).createMediaSource(media)
         engine.setMediaSource(source, item.positionMs)
+        engine.setPlaybackSpeed(options.speedTenths / 10f)
         engine.prepare()
         engine.play()
         changed?.invoke()
@@ -90,7 +91,14 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         db = Room.databaseBuilder(applicationContext, Library::class.java, "library.db").build()
-        downloads = AudioDownloads(this, scope, ::startPartial, ::downloaded)
+        downloads = AudioDownloads(this, scope, ::startPartial, ::downloaded) { item ->
+            if (current?.videoId == item.videoId) {
+                savePosition()
+                engine.pause()
+                engine.clearMediaItems()
+                changed?.invoke()
+            }
+        }
         engine = ExoPlayer.Builder(this)
             .setAudioAttributes(AudioAttributes.DEFAULT, true)
             .setHandleAudioBecomingNoisy(true)

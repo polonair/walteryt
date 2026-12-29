@@ -25,21 +25,30 @@ fun NetworkMode.permission(network: Connection, manual: Boolean, consent: Boolea
     else -> Permission.ASK
 }
 
-data class AudioSource(val url: URL, val length: Long, val etag: String) {
-    init { require(length > 0 && etag.matches(Regex("\"[a-zA-Z0-9._-]+\""))) }
+data class AudioSource(val url: URL, val length: Long, val etag: String?,
+                       val revision: String = requireNotNull(etag), val resumable: Boolean = true,
+                       val userAgent: String? = null) {
+    init { require(length > 0 && (etag == null || etag.matches(Regex("\"[a-zA-Z0-9._-]+\"")))) }
 
     fun open(offset: Long): InputStream {
         val connection = url.openConnection() as HttpURLConnection
         try {
+            connection.instanceFollowRedirects = false
+            userAgent?.let { connection.setRequestProperty("User-Agent", it) }
             connection.connectTimeout = 10000
             connection.readTimeout = 10000
             connection.setRequestProperty("Accept-Encoding", "identity")
             if (offset > 0) {
                 connection.setRequestProperty("Range", "bytes=$offset-")
-                connection.setRequestProperty("If-Range", etag)
+                etag?.let { connection.setRequestProperty("If-Range", it) }
             }
             val status = connection.responseCode
-            if (connection.getHeaderField("ETag") != etag ||
+            if (status !in setOf(200, 206)) throw AudioProblem("Аудиосервер · HTTP $status")
+            if (etag == null && !connection.contentType.orEmpty().substringBefore(';').trim().let {
+                    it in setOf("audio/webm", "audio/mp4", "application/octet-stream")
+                }) throw AudioProblem("Сервер не вернул аудио")
+            if ((etag != null && connection.getHeaderField("ETag") != etag) ||
+                (connection.contentLengthLong >= 0 && connection.contentLengthLong != length - offset) ||
                 (offset == 0L && status != 200) ||
                 (offset > 0 && (status != 206 ||
                     connection.getHeaderField("Content-Range") != "bytes $offset-${length - 1}/$length"))) {
@@ -59,16 +68,20 @@ data class AudioSource(val url: URL, val length: Long, val etag: String) {
 
 // One shared lane per process. A cancelled operation releases it only after closing the stream.
 class Transfers {
-    private val lane = Mutex()
+    companion object { private val lane = Mutex() }
 
-    suspend fun download(source: AudioSource, target: File, progress: (Long) -> Unit = {}) =
+    suspend fun download(source: AudioSource, target: File, validate: (File) -> Unit = {}, progress: (Long) -> Unit = {}) =
         withContext(Dispatchers.IO) {
             lane.withLock {
                 val dir = requireNotNull(target.parentFile)
                 dir.mkdirs()
                 val part = File(dir, target.name + ".part")
                 val revision = File(dir, target.name + ".revision")
-                val expected = "${source.etag}:${source.length}"
+                val expected = "${source.etag ?: source.revision}:${source.length}"
+                if (source.etag == null && (!source.resumable || !revision.exists() || revision.readText() != expected)) {
+                    Files.deleteIfExists(part.toPath())
+                    Files.deleteIfExists(revision.toPath())
+                }
                 if (revision.exists() && revision.readText() != expected) throw IOException("Different track")
                 if (!revision.exists()) {
                     if (part.exists()) throw IOException("Unknown partial file")
@@ -91,6 +104,12 @@ class Transfers {
                             out.fd.sync()
                         }
                     }
+                }
+                ensureActive()
+                try { validate(part) } catch (e: AudioProblem) {
+                    part.delete()
+                    revision.delete()
+                    throw e
                 }
                 ensureActive()
                 Files.move(part.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
