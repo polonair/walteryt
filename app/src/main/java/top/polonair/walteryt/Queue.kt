@@ -63,6 +63,12 @@ interface QueueDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun add(rows: List<Episode>)
 
+    @Delete
+    suspend fun remove(rows: List<Episode>)
+
+    @Upsert
+    suspend fun upsert(rows: List<Episode>)
+
     @Update
     suspend fun update(rows: List<Episode>)
 
@@ -73,4 +79,13 @@ interface QueueDao {
 @Database(entities = [Episode::class], version = 1, exportSchema = false)
 abstract class Library : RoomDatabase() {
     abstract fun queue(): QueueDao
+}
+
+fun List<Episode>.afterEnd(order: Order, now: Long, stop: Boolean): List<Episode> {
+    val result = map { if (it.section == Section.CURRENT) it.toHistory(now, true) else it }
+    if (stop) return result
+    val next = result.ordered(order).firstOrNull {
+        it.section == Section.NEXT && it.audioUri != null && it.availability != Availability.WAITING
+    }
+    return if (next == null) result else result.select(next.videoId)
 }
