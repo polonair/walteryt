@@ -20,9 +20,10 @@ def find(pattern, tap=False, timeout=45):
     labels = []
     while time.monotonic() < end:
         time.sleep(.6)
+        shell("rm", "-f", "/sdcard/view.xml")
         shell("uiautomator", "dump", "/sdcard/view.xml")
         try:
-            root = ET.fromstring(shell("cat", "/sdcard/view.xml"))
+            root = ET.fromstring(shell("cat /sdcard/view.xml 2>/dev/null || true"))
         except ET.ParseError:
             continue
         labels = []
@@ -34,7 +35,9 @@ def find(pattern, tap=False, timeout=45):
                 print("Found", text, flush=True)
                 if tap:
                     x, y, a, b = map(int, re.findall(r"\d+", node.get("bounds")))
-                    shell("input", "tap", str((x+a)//2), str((y+b)//2))
+                    point = (str((x+a)//2), str((y+b)//2))
+                    shell("input", "tap", *point)
+                    return point
                 return text
     raise RuntimeError((pattern, labels, shell("dumpsys", "activity", "top")[-300:]))
 
@@ -52,22 +55,29 @@ if mode == "debug":
     try:
         assert shell("settings", "get", "global", "airplane_mode_on") == "1"
         click("Открыть очередь")
-        click("Слушать")
+        toggle = click("Слушать")
         time.sleep(4)
-        click("Пауза")
+        # The clock changes continuously, so dump the UI only after pausing.
+        shell("input", "tap", *toggle)
+        find("Слушать")
         stamp = find(r"0:[0-9]{2} / 1:30")
         assert not stamp.startswith("0:00")
         shell("am", "force-stop", pkg)
         launch()
         click("Открыть очередь")
         find(re.escape(stamp))
-        click("Слушать")
+        toggle = click("Слушать")
         time.sleep(3)
-        click("Пауза")
+        # The clock changes continuously, so dump the UI only after pausing.
+        shell("input", "tap", *toggle)
+        find("Слушать")
         assert find(r"0:[0-9]{2} / 1:30") > stamp
         click("Сигнал маяка")
         click("К очереди")
         click("Сначала короткие")
+        find("Сначала длинные")
+        shell("input", "keyevent", "BACK")
+        click("Открыть очередь")
         find("Сначала длинные")
         shell("input", "keyevent", "BACK")
     finally:

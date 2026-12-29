@@ -199,7 +199,8 @@ class QueueActivity : ComponentActivity() {
         fun time(ms: Long) = "%d:%02d".format(java.util.Locale.ROOT, ms / 60000, ms / 1000 % 60)
         val stamp = "${time(player.currentPosition)} / ${time(item.durationMs)}"
         if (clock.text != stamp) clock.text = stamp
-        toggle.text = if (player.playWhenReady) "Пауза" else "Слушать"
+        val title = if (player.playWhenReady) "Пауза" else "Слушать"
+        if (toggle.text != title) toggle.text = title
     }
 
     override fun onStop() {
