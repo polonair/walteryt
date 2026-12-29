@@ -43,7 +43,7 @@ data class AudioSource(val url: URL, val length: Long, val etag: String?,
                 etag?.let { connection.setRequestProperty("If-Range", it) }
             }
             val status = connection.responseCode
-            if (status !in setOf(200, 206)) throw AudioProblem("Аудиосервер · HTTP $status")
+            if (status !in setOf(200, 206)) throw httpProblem("Аудиосервер", status, connection.getHeaderField("Retry-After"))
             if (etag == null && !connection.contentType.orEmpty().substringBefore(';').trim().let {
                     it in setOf("audio/webm", "audio/mp4", "application/octet-stream")
                 }) throw AudioProblem("Сервер не вернул аудио")

@@ -46,7 +46,7 @@ jobs:
       - name: Check release contents
         run: |
           if [[ "${{ contains(github.ref, '-preview.') }}" == true ]]; then
-            ./gradlew :app:assembleRelease -PreleaseCode=2 -PreleaseName=0.1.2-preview.4
+            ./gradlew :app:assembleRelease -PreleaseCode=2 -PreleaseName=0.1.2-preview.5
           else
             ./gradlew :app:assembleRelease
           fi

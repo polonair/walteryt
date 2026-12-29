@@ -44,7 +44,41 @@ class AudioDownloads(
     private var manual: Episode? = null
     private var consent = false
     private var plan = emptyList<Episode>()
-    private val failures = mutableSetOf<String>()
+    private val limits = context.getSharedPreferences("audio-pacing", Context.MODE_PRIVATE)
+    private var interval = 5 * MINUTE
+    private var wakeup: Job? = null
+    private var wakeAt = 0L
+
+    private fun itemKey(item: Episode) = "item.${item.accountId}.${item.videoId}"
+
+    private fun earliest(item: Episode, manual: Boolean): Long {
+        if (BuildConfig.DEBUG) return 0
+        return deadline(limits.getLong("global", 0), limits.getLong(itemKey(item), 0),
+            limits.getLong("auto", 0), manual)
+    }
+
+    private fun clock(time: Long) = java.text.SimpleDateFormat("dd.MM HH:mm", java.util.Locale.ROOT)
+        .format(java.util.Date(time))
+
+    private fun waitFor(time: Long) {
+        if (time == wakeAt && wakeup?.isActive == true) return
+        wakeup?.cancel()
+        wakeAt = time
+        wakeup = scope.launch {
+            delay((time - System.currentTimeMillis()).coerceAtLeast(1))
+            wakeAt = 0
+            schedule()
+        }
+    }
+
+    private fun record(item: Episode, error: Exception) {
+        if (BuildConfig.DEBUG) return
+        val now = System.currentTimeMillis()
+        val problem = error as? AudioProblem ?: AudioProblem("Ошибка загрузки")
+        val pause = refusalPause(problem, now, limits.getInt("logins", 0))
+        limits.edit().putLong(itemKey(item), pause.item).putLong("global", maxOf(pause.global, limits.getLong("global", 0)))
+            .putInt("logins", pause.logins).putString("reason", status).apply()
+    }
     private var policy = NetworkMode.WIFI
     private var lastNetwork: Network? = null
     private var networkBlocked = false
@@ -56,7 +90,6 @@ class AudioDownloads(
             scope.launch {
                 val current = manager.activeNetwork
                 if (current != lastNetwork) {
-                    failures.clear()
                     networkBlocked = false
                     lastNetwork = current
                 }
@@ -77,6 +110,7 @@ class AudioDownloads(
     fun close() {
         manager.unregisterNetworkCallback(listener)
         context.session.unregisterOnSharedPreferenceChangeListener(sessionListener)
+        wakeup?.cancel()
         running?.cancel()
         clearProgress()
     }
@@ -90,10 +124,15 @@ class AudioDownloads(
 
     fun request(item: Episode, allowedOnce: Boolean) {
         if (permission(allowedOnce) != Permission.ALLOWED || !canResolve(item)) return
+        val until = earliest(item, true)
+        if (until > System.currentTimeMillis() && active?.videoId != item.videoId) {
+            val text = "Повтор после ${clock(until)} · можно открыть в YouTube долгим нажатием"
+            android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
         networkBlocked = false
         manual = item
         consent = allowedOnce
-        failures.remove(item.videoId)
         schedule()
     }
 
@@ -103,7 +142,8 @@ class AudioDownloads(
         schedule()
     }
 
-    fun update(items: List<Episode>, network: NetworkMode) {
+    fun update(items: List<Episode>, network: NetworkMode, rows: List<Episode>) {
+        interval = autoInterval(rows, System.currentTimeMillis(), items.size)
         plan = items
         policy = network
         schedule()
@@ -129,20 +169,37 @@ class AudioDownloads(
 
     private fun schedule() {
         val network = connection()
-        val wanted = when {
-            networkBlocked -> null
-            manual == null && failures.size >= 5 -> null
-            manual?.let { !allowed(it) } == true -> null
-            manual != null && policy.permission(network, true, consent) == Permission.ALLOWED -> manual
+        val now = System.currentTimeMillis()
+        val selected = manual?.takeIf { allowed(it) && policy.permission(network, true, consent) == Permission.ALLOWED }
+        val candidates = when {
+            networkBlocked -> emptyList()
+            selected != null -> listOf(selected)
             policy.permission(network, false, false) == Permission.ALLOWED ->
-                plan.firstOrNull { it.videoId !in failures && allowed(it) && canResolve(it) }
-            else -> null
+                plan.filter { allowed(it) && canResolve(it) }
+            else -> emptyList()
         }
-        if (active?.videoId == wanted?.videoId && running?.isActive == true) return
+        val wanted = candidates.firstOrNull {
+            it.videoId == active?.videoId || earliest(it, selected != null) <= now
+        }
+        if (wanted != null && active?.videoId == wanted.videoId && running?.isActive == true) return
         running?.cancel()
         if (active != null && wanted == null) status = "Загрузка приостановлена"
-        clearProgress()
-        active = wanted ?: run { active = null; return }
+        if (active != null) clearProgress()
+        active = wanted
+        if (wanted == null) {
+            val next = candidates.minOfOrNull { earliest(it, selected != null) }
+            if (next != null) {
+                val reason = limits.getString("reason", "").orEmpty()
+                status = listOf(reason, "Следующая попытка после ${clock(next)}").filter { it.isNotBlank() }.joinToString(" · ")
+                waitFor(next)
+            } else {
+                wakeup?.cancel()
+            }
+            return
+        }
+        wakeup?.cancel()
+        if (!BuildConfig.DEBUG) limits.edit().putLong("auto", now + interval)
+            .putLong("global", now + 5000L).apply()
         val directory = File(context.filesDir, "audio/" + Uri.encode(wanted.accountId))
         val target = File(directory, Uri.encode(wanted.videoId) + ".audio")
         running = scope.launch {
@@ -178,16 +235,16 @@ class AudioDownloads(
                 }
                 ensureActive()
                 clearProgress()
-                val selected = manual?.videoId == wanted.videoId
-                if (selected) {
+                val requested = manual?.videoId == wanted.videoId
+                if (requested) {
                     manual = null
                     consent = false
                 }
-                failures.remove(wanted.videoId)
+                if (!BuildConfig.DEBUG) limits.edit().remove(itemKey(wanted)).remove("logins").remove("reason").apply()
                 active = null
                 plan = plan.filterNot { it.videoId == wanted.videoId }
                 status = ""
-                ready(wanted, Uri.fromFile(target).toString(), selected && !started)
+                ready(wanted, Uri.fromFile(target).toString(), requested && !started)
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 ensureActive()
@@ -195,7 +252,8 @@ class AudioDownloads(
                 status = if (issue != null) "$site · ${issue.label}. Нажмите выпуск для повтора."
                     else (e as? AudioProblem)?.explanation ?: "Ошибка загрузки · ${e.javaClass.simpleName}"
                 active = null
-                if (issue != null) networkBlocked = true else failures.add(wanted.videoId)
+                clearProgress()
+                if (issue != null || BuildConfig.DEBUG) networkBlocked = true else record(wanted, e)
                 if (started) failed(wanted)
                 if (manual?.videoId == wanted.videoId) {
                     manual = null

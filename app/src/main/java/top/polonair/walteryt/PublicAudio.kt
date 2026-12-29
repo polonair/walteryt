@@ -6,7 +6,7 @@ import java.net.URI
 import java.net.URL
 import javax.net.ssl.HttpsURLConnection
 
-class AudioProblem(val explanation: String) : IOException(explanation)
+class AudioProblem(val explanation: String, val kind: Refusal = Refusal.ITEM, val until: Long = 0) : IOException(explanation)
 
 internal object PublicAudio {
     private const val agent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 Version/26.0 Safari/605.1.15"
@@ -30,13 +30,19 @@ internal object PublicAudio {
             conn.setRequestProperty("X-YouTube-Client-Version", "1.02")
             conn.outputStream.use { it.write(body) }
             val code = conn.responseCode
-            if (code != 200) throw AudioProblem("Плеер YouTube · HTTP $code")
+            if (code != 200) throw httpProblem("Плеер YouTube", code, conn.getHeaderField("Retry-After"))
             return select(item, JSONObject(conn.inputStream.bufferedReader().use { it.readText() }))
         } finally { conn.disconnect() }
     }
 
     fun select(item: Episode, player: JSONObject): AudioSource {
         val status = player.optJSONObject("playabilityStatus")?.optString("status")
+        if (status == "LOGIN_REQUIRED") {
+            val reason = player.optJSONObject("playabilityStatus")?.optString("reason").orEmpty()
+            if (reason.contains("bot", true) || reason.contains("unusual traffic", true))
+                throw AudioProblem("YouTube требует проверки пользователя", Refusal.LIMIT)
+            throw AudioProblem("YouTube требует входа для воспроизведения. Подписки доступны отдельно", Refusal.LOGIN)
+        }
         if (status != "OK") throw AudioProblem("Плеер YouTube · ${status ?: "нет ответа"}")
         val details = player.optJSONObject("videoDetails")
         if (details?.optString("videoId") != item.videoId || details.optBoolean("isLive") || details.optBoolean("isUpcoming"))

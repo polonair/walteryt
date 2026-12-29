@@ -45,6 +45,15 @@ class SubscriptionWorker(private val app: Context, params: WorkerParameters) : C
         }
         checkSession()
         if (prefs.getBoolean("expired", false)) return@withContext Result.success()
+        fun pauseCatalog(until: Long) {
+            val time = java.text.SimpleDateFormat("dd.MM HH:mm", java.util.Locale.ROOT).format(java.util.Date(until))
+            status("Лимит YouTube API · обновление по расписанию после $time")
+        }
+        val resume = prefs.getLong("catalogAfter", 0)
+        if (resume > System.currentTimeMillis()) {
+            pauseCatalog(resume)
+            return@withContext Result.success()
+        }
         val email = prefs.getString("email", null) ?: return@withContext Result.success()
         var stage = "Google"
         val endpoint = CatalogEndpoint()
@@ -95,7 +104,12 @@ class SubscriptionWorker(private val app: Context, params: WorkerParameters) : C
             when {
                 e.status == 401 -> status("Требуется повторный вход", true)
                 e.reason == "noChannel" -> status("У аккаунта нет канала YouTube")
-                e.reason in setOf("quotaExceeded", "dailyLimitExceeded") -> status("Исчерпана квота YouTube")
+                e.status == 429 || e.until > 0 || e.reason in setOf("rateLimitExceeded", "userRateLimitExceeded", "quotaExceeded", "dailyLimitExceeded") -> {
+                    val now = System.currentTimeMillis()
+                    val until = maxOf(now + HOUR, e.until)
+                    prefs.edit().putLong("catalogAfter", until).apply()
+                    pauseCatalog(until)
+                }
                 else -> status("YouTube · $stage · HTTP ${e.status} ${e.reason.take(60)}")
             }
             Result.success()

@@ -8,7 +8,7 @@ import java.time.Duration
 import java.time.Instant
 import javax.net.ssl.HttpsURLConnection
 
-class ApiFailure(val status: Int, val reason: String) : IOException()
+class ApiFailure(val status: Int, val reason: String, val until: Long = 0) : IOException()
 
 internal fun youtubeRequest(token: String, path: String, params: Map<String, String>, endpoint: CatalogEndpoint): JSONObject {
     val query = params.entries.joinToString("&") { it.key + "=" + URLEncoder.encode(it.value, "UTF-8") }
@@ -28,7 +28,7 @@ private fun readCatalog(token: String, url: URL): JSONObject {
                 JSONObject(conn.errorStream.bufferedReader().use { it.readText() })
                     .getJSONObject("error").getJSONArray("errors").getJSONObject(0).getString("reason")
             }.getOrDefault("")
-            throw ApiFailure(code, reason)
+            throw ApiFailure(code, reason, retryAfter(conn.getHeaderField("Retry-After"), System.currentTimeMillis()))
         }
         return JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
     } finally { conn.disconnect() }
