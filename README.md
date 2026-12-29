@@ -33,3 +33,9 @@ The **Published APK** workflow supports two checks for the initial releases:
 - `upgrade` updates version 0.1.0 to 0.1.1 through the app and Android installer, then checks that the timestamp is unchanged.
 
 See the `public` job log for the results.
+
+## Offline playback preview
+
+The debug APK from the **Android** workflow includes a synthetic queue and a 90-second test tone generated in Actions. Open the queue below the update controls and tap Play. Tap the current title to open player controls. Playback in this initial preview pauses when the screen leaves the foreground. Production builds omit both the synthetic catalog and the signal.
+
+To repeat the checks, run **Android** from GitHub Actions on the desired branch. The emulator enables airplane mode, pauses playback, restarts the process and checks that playback advances from the saved position. The release inspection checks the APK for debug data and prints the dependency tree.

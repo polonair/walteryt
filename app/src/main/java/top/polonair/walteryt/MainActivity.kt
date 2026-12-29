@@ -57,7 +57,7 @@ class MainActivity : Activity() {
         label("WalterYT", 40f).setTypeface(null, Typeface.BOLD)
         label("Версия ${installed.versionName} · Сборка ${installed.longVersionCode}", 19f)
         label("Первый запуск: $date", 14f, Color.LTGRAY)
-        message = label("Пробная версия. Плеер появится позже.", 16f).apply {
+        message = label("Обновления WalterYT", 16f).apply {
             setPadding(0, pad, 0, pad)
         }
         action = Button(this).apply {
@@ -66,6 +66,11 @@ class MainActivity : Activity() {
             background = GradientDrawable().apply { setColor(mint); cornerRadius = pad.toFloat() }
             column.addView(this, -1, pad * 2 + pad / 2)
         }
+        column.addView(Button(this).apply {
+            text = "Открыть очередь"
+            isAllCaps = false
+            setOnClickListener { startActivity(Intent(this@MainActivity, QueueActivity::class.java)) }
+        })
         setContentView(ScrollView(this).apply {
             isFillViewport = true
             setBackgroundColor(ink)

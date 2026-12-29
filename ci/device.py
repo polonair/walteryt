@@ -47,6 +47,27 @@ first = find("Первый запуск: .*")
 shell("am", "force-stop", pkg)
 launch()
 assert find("Первый запуск: .*") == first
+if mode == "debug":
+    shell("cmd", "connectivity", "airplane-mode", "enable")
+    try:
+        assert shell("settings", "get", "global", "airplane_mode_on") == "1"
+        click("Открыть очередь")
+        click("Слушать")
+        time.sleep(4)
+        click("Пауза")
+        stamp = find(r"0:[0-9]{2} / 1:30")
+        assert not stamp.startswith("0:00")
+        shell("am", "force-stop", pkg)
+        launch()
+        click("Открыть очередь")
+        find(re.escape(stamp))
+        click("Слушать")
+        time.sleep(3)
+        click("Пауза")
+        assert find(r"0:[0-9]{2} / 1:30") > stamp
+        shell("input", "keyevent", "BACK")
+    finally:
+        shell("cmd", "connectivity", "airplane-mode", "disable")
 if mode == "first":
     sys.exit(0)
 if mode == "debug":
