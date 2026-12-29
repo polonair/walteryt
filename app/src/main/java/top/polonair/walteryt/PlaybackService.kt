@@ -1,0 +1,196 @@
+package top.polonair.walteryt
+
+import android.app.PendingIntent
+import android.content.Intent
+import android.os.Binder
+import android.os.IBinder
+import android.os.SystemClock
+import androidx.media3.common.*
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaSessionService
+import androidx.room.Room
+import kotlinx.coroutines.*
+
+class PlaybackService : MediaSessionService() {
+    inner class Local : Binder() { val service get() = this@PlaybackService }
+    override fun onBind(intent: Intent?): IBinder? =
+        if (intent?.action == "local") Local() else super.onBind(intent)
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private lateinit var db: Library
+    private lateinit var session: MediaSession
+    private lateinit var engine: ExoPlayer
+    private val prefs by lazy { getSharedPreferences("queue", MODE_PRIVATE) }
+    private var user = ""
+    var rows = emptyList<Episode>()
+        private set
+    val current get() = rows.singleOrNull { it.section == Section.CURRENT }
+    var order = Order.SHORTEST
+        private set
+    var options = PlaybackOptions()
+        private set
+    val timer = SleepTimer()
+    val position get() = engine.currentPosition
+    val playing get() = engine.playWhenReady
+    var changed: (() -> Unit)? = null
+    private var pausedAt: Long? = null
+    private var lastSave = 0L
+
+    override fun onCreate() {
+        super.onCreate()
+        db = Room.databaseBuilder(applicationContext, Library::class.java, "library.db").build()
+        engine = ExoPlayer.Builder(this)
+            .setAudioAttributes(AudioAttributes.DEFAULT, true)
+            .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_LOCAL)
+            .build()
+        val open = PendingIntent.getActivity(this, 0,
+            Intent(this, QueueActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE)
+        session = MediaSession.Builder(this, Controls(engine)).setSessionActivity(open).build()
+        engine.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_ENDED && current != null) {
+                    val stop = timer.consume(SystemClock.elapsedRealtime(), true)
+                    change(rows.afterEnd(order, System.currentTimeMillis(), stop))
+                }
+            }
+
+            override fun onPlayWhenReadyChanged(ready: Boolean, reason: Int) {
+                if (!ready && current != null && engine.playbackState != Player.STATE_ENDED) {
+                    pausedAt = SystemClock.elapsedRealtime()
+                    savePosition()
+                }
+            }
+        })
+        scope.launch {
+            val account: Account? = prepareCatalog(db)
+            if (account != null) {
+                user = account.id
+                rows = db.queue().read(user)
+                order = Order.entries.firstOrNull { it.name == prefs.getString(user, null) } ?: Order.SHORTEST
+                options = PlaybackOptions(prefs.getInt("$user.speed", 10), prefs.getInt("$user.back", 15),
+                    prefs.getInt("$user.forward", 30), prefs.getBoolean("$user.skip", false))
+                current?.let { load(it, false) }
+            }
+            changed?.invoke()
+            while (isActive) {
+                delay(500)
+                val now = SystemClock.elapsedRealtime()
+                if (timer.consume(now, false)) {
+                    engine.pause()
+                    changed?.invoke()
+                }
+                if (engine.isPlaying && now - lastSave >= 3000) {
+                    lastSave = now
+                    savePosition()
+                }
+            }
+        }
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? =
+        if (controllerInfo.isTrusted || controllerInfo.packageName == packageName) session else null
+
+    private fun load(item: Episode, start: Boolean) {
+        pausedAt = null
+        val media = MediaItem.Builder().setMediaId(item.videoId).setUri(requireNotNull(item.audioUri))
+            .setMediaMetadata(MediaMetadata.Builder().setTitle(item.title).setArtist(item.channel).build()).build()
+        engine.setMediaItem(media, item.positionMs)
+        engine.setPlaybackSpeed(options.speedTenths / 10f)
+        engine.prepare()
+        engine.playWhenReady = start
+    }
+
+    private fun savePosition() {
+        val item = current ?: return
+        val ms = position.coerceIn(0, item.durationMs)
+        rows = rows.map { if (it == item) item.copy(positionMs = ms) else it }
+        scope.launch { db.queue().save(item.accountId, item.videoId, ms) }
+    }
+
+    private fun change(next: List<Episode>) {
+        rows = next
+        scope.launch { db.queue().update(next) }
+        val active = current
+        if (active == null) {
+            engine.pause()
+            engine.clearMediaItems()
+        } else load(active, true)
+        changed?.invoke()
+    }
+
+    fun select(id: String) {
+        savePosition()
+        change(rows.select(id))
+    }
+
+    fun archive(id: String) {
+        val found = rows.singleOrNull { it.videoId == id && it.section == Section.NEXT } ?: return
+        val heard = found.toHistory(System.currentTimeMillis(), false)
+        rows = rows.map { if (it == found) heard else it }
+        scope.launch { db.queue().update(listOf(heard)) }
+        changed?.invoke()
+    }
+
+    fun sort(value: Order) {
+        order = value
+        prefs.edit().putString(user, order.name).apply()
+        changed?.invoke()
+    }
+
+    fun configure(value: PlaybackOptions) {
+        options = value
+        prefs.edit().putInt("$user.speed", value.speedTenths).putInt("$user.back", value.backSeconds)
+            .putInt("$user.forward", value.aheadSeconds).putBoolean("$user.skip", value.skipEpisodes).apply()
+        engine.setPlaybackSpeed(value.speedTenths / 10f)
+        changed?.invoke()
+    }
+
+    fun seek(ms: Long) {
+        pausedAt = null
+        engine.seekTo(ms)
+        savePosition()
+    }
+
+    fun jump(forward: Boolean) {
+        current?.let { seek(options.seek(position, it.durationMs, forward)) }
+    }
+
+    fun play() {
+        pausedAt?.let { engine.seekTo(resumeAt(position, SystemClock.elapsedRealtime() - it)) }
+        pausedAt = null
+        engine.play()
+    }
+
+    fun toggle() { if (playing) engine.pause() else play() }
+
+    private fun external(forward: Boolean) {
+        if (!options.skipEpisodes) return jump(forward)
+        val items = rows.ordered(order).filter { it.audioUri != null && it.availability != Availability.WAITING }
+        val target = if (forward) items.firstOrNull { it.section == Section.NEXT }
+            else items.lastOrNull { it.section == Section.HISTORY }
+        target?.let { select(it.videoId) }
+    }
+
+    private inner class Controls(player: Player) : ForwardingPlayer(player) {
+        override fun play() = this@PlaybackService.play()
+        override fun seekToNext() = external(true)
+        override fun seekToPrevious() = external(false)
+        override fun seekToNextMediaItem() = external(true)
+        override fun seekToPreviousMediaItem() = external(false)
+        override fun getAvailableCommands(): Player.Commands = super.getAvailableCommands().buildUpon()
+            .addAll(Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_PREVIOUS,
+                Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM).build()
+        override fun isCommandAvailable(command: Int) = availableCommands.contains(command)
+    }
+
+    override fun onDestroy() {
+        scope.cancel()
+        session.release()
+        engine.release()
+        db.close()
+        super.onDestroy()
+    }
+}
