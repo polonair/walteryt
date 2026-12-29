@@ -1,0 +1,103 @@
+package top.polonair.walteryt
+
+import java.io.EOFException
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+enum class NetworkMode { WIFI, ANY, MANUAL }
+enum class Connection { NONE, WIFI, MOBILE }
+enum class Permission { ALLOWED, ASK, WAIT }
+
+fun NetworkMode.permission(network: Connection, manual: Boolean, consent: Boolean): Permission = when {
+    network == Connection.NONE -> Permission.WAIT
+    this == NetworkMode.MANUAL && !manual -> Permission.WAIT
+    this != NetworkMode.WIFI || network == Connection.WIFI -> Permission.ALLOWED
+    !manual -> Permission.WAIT
+    consent -> Permission.ALLOWED
+    else -> Permission.ASK
+}
+
+data class AudioSource(val url: URL, val length: Long, val etag: String) {
+    init { require(length > 0 && etag.matches(Regex("\"[a-zA-Z0-9._-]+\""))) }
+
+    fun open(offset: Long): InputStream {
+        val connection = url.openConnection() as HttpURLConnection
+        try {
+            connection.connectTimeout = 10000
+            connection.readTimeout = 10000
+            connection.setRequestProperty("Accept-Encoding", "identity")
+            if (offset > 0) {
+                connection.setRequestProperty("Range", "bytes=$offset-")
+                connection.setRequestProperty("If-Range", etag)
+            }
+            val status = connection.responseCode
+            if (connection.getHeaderField("ETag") != etag ||
+                (offset == 0L && status != 200) ||
+                (offset > 0 && (status != 206 ||
+                    connection.getHeaderField("Content-Range") != "bytes $offset-${length - 1}/$length"))) {
+                throw IOException("Unconfirmed audio revision or range")
+            }
+            return object : java.io.FilterInputStream(connection.inputStream) {
+                override fun close() {
+                    try { super.close() } finally { connection.disconnect() }
+                }
+            }
+        } catch (e: Exception) {
+            connection.disconnect()
+            throw e
+        }
+    }
+}
+
+// One shared lane per process. A cancelled operation releases it only after closing the stream.
+class Transfers {
+    private val lane = Mutex()
+
+    suspend fun download(source: AudioSource, target: File, progress: (Long) -> Unit = {}) =
+        withContext(Dispatchers.IO) {
+            lane.withLock {
+                val dir = requireNotNull(target.parentFile)
+                dir.mkdirs()
+                val part = File(dir, target.name + ".part")
+                val revision = File(dir, target.name + ".revision")
+                val expected = "${source.etag}:${source.length}"
+                if (revision.exists() && revision.readText() != expected) throw IOException("Different track")
+                if (!revision.exists()) {
+                    if (part.exists()) throw IOException("Unknown partial file")
+                    revision.writeText(expected)
+                }
+                var offset = part.length()
+                if (offset > source.length) throw IOException("Invalid partial length")
+                if (offset < source.length) {
+                    source.open(offset).use { input ->
+                        part.outputStreamAppend().use { out ->
+                            val bytes = ByteArray(32768)
+                            while (offset < source.length) {
+                                ensureActive()
+                                val n = input.read(bytes, 0, minOf(bytes.size.toLong(), source.length - offset).toInt())
+                                if (n < 0) throw EOFException()
+                                out.write(bytes, 0, n)
+                                offset += n
+                                progress(offset)
+                            }
+                            out.fd.sync()
+                        }
+                    }
+                }
+                ensureActive()
+                Files.move(part.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
+                revision.delete()
+                target
+            }
+        }
+
+    private fun File.outputStreamAppend() = java.io.FileOutputStream(this, true)
+}

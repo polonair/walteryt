@@ -4,6 +4,11 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PlaybackPolicyTest {
+    @Test fun linkUsesWholeSeconds() {
+        assertEquals("https://www.youtube.com/watch?v=0123456789a&t=2052s", youtubeLink("0123456789a", 2052999))
+        assertNull(youtubeLink("episode-1", 0))
+    }
+
     @Test fun limitsAndPauseThreshold() {
         assertEquals(9999L, resumeAt(9999, 299999))
         assertEquals(4999L, resumeAt(9999, 300000))

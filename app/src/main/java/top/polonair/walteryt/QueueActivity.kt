@@ -120,6 +120,16 @@ class QueueActivity : ComponentActivity() {
             list.button("К очереди") { render(false) }
             list.label(active.title, 30f).setTypeface(null, Typeface.BOLD)
             list.label(active.channel, 18f, mint)
+            if (youtubeLink(active.videoId, 0) != null) {
+                list.button("Открыть в YouTube") {
+                    val link = youtubeLink(active.videoId, playback.position)
+                    try {
+                        startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(link)))
+                    } catch (_: ActivityNotFoundException) {
+                        Toast.makeText(this, "Не удалось открыть ссылку", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
             val options = playback.options
             scrub = SeekBar(this).apply {
                 max = active.durationMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()

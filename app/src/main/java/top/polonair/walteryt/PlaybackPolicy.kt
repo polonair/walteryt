@@ -36,3 +36,8 @@ class SleepTimer {
         return true
     }
 }
+
+fun youtubeLink(videoId: String, positionMs: Long): String? {
+    if (!videoId.matches(Regex("[A-Za-z0-9_-]{11}"))) return null
+    return "https://www.youtube.com/watch?v=$videoId&t=${positionMs.coerceAtLeast(0) / 1000}s"
+}
