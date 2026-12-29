@@ -14,7 +14,7 @@ jobs:
           cache: gradle
       - run: |
           java -version
-          python ci/signal.py
+          python ci/generate_fixture.py
           ls "$ANDROID_HOME/platforms"
           ./gradlew :app:assembleDebug :app:testDebugUnitTest --stacktrace
           cat app/build/test-results/testDebugUnitTest/*.xml
