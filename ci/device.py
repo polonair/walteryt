@@ -65,6 +65,10 @@ if mode == "debug":
         time.sleep(3)
         click("Пауза")
         assert find(r"0:[0-9]{2} / 1:30") > stamp
+        click("Сигнал маяка")
+        click("К очереди")
+        click("Сначала короткие")
+        find("Сначала длинные")
         shell("input", "keyevent", "BACK")
     finally:
         shell("cmd", "connectivity", "airplane-mode", "disable")

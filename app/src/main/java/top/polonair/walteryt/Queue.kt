@@ -36,7 +36,7 @@ fun List<Episode>.ordered(order: Order): List<Episode> {
     return filter { it.section == Section.HISTORY }.sortedBy { it.heardMs } +
         filter { it.section == Section.CURRENT } +
         next.sortedWith(compareBy<Episode> { it.availability == Availability.WAITING }
-            .then(byKey).thenBy { it.videoId })
+            .then(byKey).thenBy { it.publishedMs }.thenBy { it.videoId })
 }
 
 fun List<Episode>.select(id: String): List<Episode> {

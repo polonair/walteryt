@@ -1,5 +1,6 @@
 package top.polonair.walteryt
 
+import android.app.AlertDialog
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
@@ -21,7 +22,7 @@ class QueueActivity : ComponentActivity() {
     private lateinit var player: ExoPlayer
     private var rows = emptyList<Episode>()
     private val current get() = rows.singleOrNull { it.section == Section.CURRENT }
-    private var order = Order.OLDEST
+    private var order = Order.SHORTEST
     private val pad by lazy { (16 * resources.displayMetrics.density).toInt() }
     private val mint = Color.rgb(109, 239, 190)
     private lateinit var clock: TextView
@@ -44,7 +45,11 @@ class QueueActivity : ComponentActivity() {
         })
         lifecycleScope.launch {
             val account: Account? = prepareCatalog(db)
-            if (account != null) rows = db.queue().read(account.id)
+            if (account != null) {
+                rows = db.queue().read(account.id)
+                val saved = getSharedPreferences("queue", MODE_PRIVATE).getString(account.id, null)
+                order = Order.entries.firstOrNull { it.name == saved } ?: Order.SHORTEST
+            }
             current?.let { load(it, false) }
             render(false)
             while (true) {
@@ -77,6 +82,22 @@ class QueueActivity : ComponentActivity() {
         }
         current?.let { load(it, true) } ?: player.clearMediaItems()
         render(back.isEnabled && current != null)
+    }
+
+    private fun moveToHistory(item: Episode) {
+        AlertDialog.Builder(this)
+            .setTitle(item.title)
+            .setMessage("Переместить выпуск в историю? Позиция сохранится.")
+            .setNegativeButton("Отмена", null)
+            .setPositiveButton("В историю") { _, _ ->
+                val found = rows.singleOrNull { it.videoId == item.videoId && it.section == Section.NEXT }
+                if (found != null) {
+                    val heard = found.toHistory(System.currentTimeMillis(), false)
+                    rows = rows.map { if (it == found) heard else it }
+                    lifecycleScope.launch { db.queue().update(listOf(heard)) }
+                    render(false)
+                }
+            }.show()
     }
 
     private fun finishEpisode() {
@@ -133,14 +154,19 @@ class QueueActivity : ComponentActivity() {
                     val names = listOf("Сначала старые", "Сначала новые", "Сначала короткие", "Сначала длинные")
                     list.button(names[order.ordinal]) {
                         order = Order.entries[(order.ordinal + 1) % Order.entries.size]
+                        getSharedPreferences("queue", MODE_PRIVATE).edit()
+                            .putString(group.first().accountId, order.name).apply()
                         render(false)
                     }
                 }
                 group.forEach { item ->
                     list.label(item.title, 19f).apply {
                         setPadding(0, pad, 0, pad)
+                        if (section == Section.NEXT) {
+                            setOnLongClickListener { moveToHistory(item); true }
+                        }
                         setOnClickListener {
-                            if (item == active) render(true)
+                            if (section == Section.CURRENT) render(true)
                             else if (item.audioUri != null) {
                                 savePosition()
                                 change(rows.select(item.videoId))
@@ -171,7 +197,8 @@ class QueueActivity : ComponentActivity() {
     private fun refresh() {
         val item = current ?: return
         fun time(ms: Long) = "%d:%02d".format(java.util.Locale.ROOT, ms / 60000, ms / 1000 % 60)
-        clock.text = "${time(player.currentPosition)} / ${time(item.durationMs)}"
+        val stamp = "${time(player.currentPosition)} / ${time(item.durationMs)}"
+        if (clock.text != stamp) clock.text = stamp
         toggle.text = if (player.playWhenReady) "Пауза" else "Слушать"
     }
 

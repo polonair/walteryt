@@ -26,6 +26,13 @@ class QueueTest {
         }
     }
 
+    @Test fun tiesAreStableWhenNewEpisodesArrive() {
+        val newer = b.copy(videoId = "z", publishedMs = 4)
+        val older = b.copy(videoId = "x", publishedMs = 1)
+        val input = listOf(newer, b, older, b.copy(videoId = "a"))
+        assertEquals(listOf("x", "a", "b", "z"), input.ordered(Order.SHORTEST).map { it.videoId })
+    }
+
     @Test fun switchAndReplay() {
         val rows = listOf(a, b.toHistory(1, false), c).select("b")
         assertEquals(a.copy(section = Section.NEXT), rows.first())
