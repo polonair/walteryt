@@ -86,6 +86,9 @@ if mode == "debug":
         click("До конца выпуска")
         click("Таймер · до конца выпуска")
         click("Выключить")
+        click("Скорость · 1.0×")
+        click("1.2×")
+        find("Скорость · 1.2×")
         click("К очереди")
         click("Сначала короткие")
         find("Сначала длинные")
@@ -98,6 +101,30 @@ if mode == "debug":
 if mode == "first":
     sys.exit(0)
 if mode == "debug":
+    click("Открыть очередь")
+    click("Хранение аудио")
+    click("Сеть")
+    click("Только вручную")
+    audio = sp.Popen([sys.executable, "ci/audio_server.py"])
+    atexit.register(audio.terminate)
+    width, height = map(int, re.findall(r"(\d+)x(\d+)", shell("wm", "size"))[-1])
+    shell("input", "swipe", str(width//2), str(height*2//3), str(width//2), str(height//4), "400")
+    click("Тест загрузки")
+    time.sleep(8)
+    shell("input", "keyevent", "KEYCODE_MEDIA_PAUSE")
+    find("Слушать")
+    streamed = find(r"0:[0-9]{2} / 1:30")
+    assert 1 <= int(streamed[2:4]) <= 14, streamed
+    part = "files/audio/offline-fixture/episode-4.audio"
+    print(shell("run-as", pkg, "ls", "-l", part + ".part"), flush=True)
+    for _ in range(35):
+        if shell("run-as", pkg, "sh", "-c", f"'test -f {part} && echo done || echo wait'") == "done":
+            break
+        time.sleep(1)
+    else:
+        raise RuntimeError("Audio was not committed")
+    audio.terminate()
+    shell("input", "keyevent", "BACK")
     click("Проверить обновления")
     find("Не удалось получить обновление.*")
     server = sp.Popen([sys.executable, "-m", "http.server", "8765", "--directory", "site"])
@@ -125,6 +152,13 @@ find("Версия 0.1.1 · Сборка 2")
 assert find("Первый запуск: .*") == first
 click("Проверить обновления")
 find("Нет доступных обновлений")
+if mode == "debug":
+    click("Открыть очередь")
+    find(re.escape(streamed))
+    find("Сначала длинные")
+    click("Тест загрузки")
+    find("Скорость · 1.2×")
+    print(shell("run-as", pkg, "ls", "-l", part), flush=True)
 print("A -> B verified, first launch preserved")
 if mode == "debug":
     server.terminate()
