@@ -106,7 +106,14 @@ class AudioDownloads(
     }
 
     private val sessionListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key == "expired" || key == "channel") schedule()
+        if (key in setOf("expired", "channel", "session", "playerAuth")) {
+            running?.cancel()
+            active = null
+            clearProgress()
+            manual = null
+            consent = false
+            schedule()
+        }
     }
 
     init {
@@ -231,7 +238,7 @@ class AudioDownloads(
                 status = "Ищем аудио · ${wanted.title}"
                 val source = retryConnection(::retry) {
                     withContext(Dispatchers.IO) {
-                        sourceFor(wanted) ?: throw AudioProblem("Источник недоступен")
+                        sourceFor(wanted, context) ?: throw AudioProblem("Источник недоступен")
                     }
                 }
                 site = "Аудио · ${source.url.host}"

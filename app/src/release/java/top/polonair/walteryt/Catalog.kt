@@ -5,4 +5,5 @@ internal suspend fun prepareCatalog(db: Library, context: android.content.Contex
 
 internal fun canResolve(item: Episode) = item.availability == Availability.AVAILABLE && youtubeLink(item.videoId, 0) != null
 
-internal suspend fun sourceFor(item: Episode): AudioSource = PublicAudio.resolver.resolve(item)
+internal suspend fun sourceFor(item: Episode, context: android.content.Context): AudioSource =
+    PublicAudio.resolver.resolve(item, context.playerSession(item))

@@ -11,8 +11,8 @@ open class AudioProblem(val explanation: String, val kind: Refusal = Refusal.ITE
 internal object PublicAudio {
     val resolver = PlayerResolver(::request)
 
-    // Player requests do not receive Data API credentials.
-    private fun request(item: Episode, profile: PlayerProfile): JSONObject {
+    // Never propagate the bearer to redirects, alternate profiles or media hosts.
+    private fun request(item: Episode, profile: PlayerProfile, token: String?): JSONObject {
         val body = JSONObject().put("videoId", item.videoId)
             .put("context", profile.context()).toString().toByteArray()
         val conn = URL("https://www.youtube.com/youtubei/v1/player?prettyPrint=false").openConnection() as HttpsURLConnection
@@ -27,9 +27,14 @@ internal object PublicAudio {
             conn.setRequestProperty("X-YouTube-Client-Name", profile.number)
             conn.setRequestProperty("X-YouTube-Client-Version", profile.version)
             if (profile == PlayerProfile.TV) conn.setRequestProperty("Referer", "https://www.youtube.com/tv")
+            if (token != null) {
+                require(profile == PlayerProfile.TV)
+                conn.useCaches = false
+                conn.setRequestProperty("Authorization", "Bearer $token")
+            }
             conn.outputStream.use { it.write(body) }
             val code = conn.responseCode
-            if (code != 200) throw httpProblem("Плеер YouTube", code, conn.getHeaderField("Retry-After"))
+            if (code != 200) throw httpProblem(if (token == null) "Плеер YouTube" else "TV · аккаунт", code, conn.getHeaderField("Retry-After"))
             return JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
         } finally { conn.disconnect() }
     }

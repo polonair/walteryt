@@ -30,11 +30,11 @@ internal enum class PlayerProfile(
 internal class NoDirectFormat(message: String) : AudioProblem(message)
 
 internal class PlayerResolver(
-    private val request: (Episode, PlayerProfile) -> JSONObject,
+    private val request: (Episode, PlayerProfile, String?) -> JSONObject,
     private val now: () -> Long = System::currentTimeMillis,
     private val wait: suspend (Long) -> Unit = { delay(it) }
 ) {
-    private data class Cached(val account: String, val video: String, val source: AudioSource, val until: Long)
+    private data class Cached(val account: String, val video: String, val sessionId: String?, val source: AudioSource, val until: Long)
     private val lock = Mutex()
     private var nextRequest = 0L
     @Volatile private var cached: Cached? = null
@@ -48,30 +48,33 @@ internal class PlayerResolver(
         PlayerProfile.entries.find { it.agent == source.userAgent }?.let { preferred = it }
     }
 
-    suspend fun resolve(item: Episode): AudioSource = lock.withLock {
-        cached?.takeIf { it.account == item.accountId && it.video == item.videoId && now() < it.until }
+    suspend fun resolve(item: Episode, session: PlayerSession? = null): AudioSource = lock.withLock {
+        session?.check(item)
+        cached?.takeIf { it.account == item.accountId && it.video == item.videoId && it.sessionId == session?.id && now() < it.until }
             ?.let { return@withLock it.source }
         cached = null
-        val order = PlayerProfile.entries.sortedBy { it != preferred }
+        val order = if (session != null) listOf(PlayerProfile.TV) else PlayerProfile.entries.sortedBy { it != preferred }
         for (profile in order) {
             val pause = nextRequest - now()
             if (pause > 0) wait(pause)
             val started = now()
             nextRequest = started + 5000
-            val response = request(item, profile)
+            val mode = if (session == null) profile.name else "TV · аккаунт"
+            val response = request(item, profile, session?.token(item))
+            session?.check(item)
             val source = try {
                 PublicAudio.select(item, response, profile)
             } catch (e: NoDirectFormat) {
-                if (profile == order.last()) throw e
+                if (profile == order.last()) throw NoDirectFormat("$mode · ${e.explanation}")
                 continue
             } catch (e: AudioProblem) {
-                throw AudioProblem("${profile.name} · ${e.explanation}", e.kind, e.until)
+                throw AudioProblem("$mode · ${e.explanation}", e.kind, e.until)
             }
             val ttl = response.optJSONObject("streamingData")?.optLong("expiresInSeconds", 0) ?: 0L
             val expiry = source.url.query?.split('&')?.firstOrNull { it.startsWith("expire=") }
                 ?.substringAfter('=')?.toLongOrNull()?.takeIf { it in 1..Long.MAX_VALUE / 1000 }
             val until = minOf(started + ttl.coerceIn(0, 360) * 1000, expiry?.times(1000) ?: Long.MAX_VALUE) - 60000
-            if (until > now()) cached = Cached(item.accountId, item.videoId, source, until)
+            if (until > now()) cached = Cached(item.accountId, item.videoId, session?.id, source, until)
             return@withLock source
         }
         throw NoDirectFormat("Нет доступного аудио")

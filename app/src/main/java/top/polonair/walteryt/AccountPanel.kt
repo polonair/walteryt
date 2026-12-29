@@ -24,13 +24,25 @@ class AccountPanel(private val activity: Activity, private val column: LinearLay
     }
     private val logout = button {
         synchronized(prefs) {
-            prefs.edit().remove("email").remove("pending").remove("session").remove("channel").remove("title")
+            prefs.edit().remove("email").remove("pending").remove("playerAuth").remove("session").remove("channel").remove("title")
                 .remove("expired").remove("status").apply()
         }
         WorkManager.getInstance(activity).cancelUniqueWork("subscriptions")
         activity.stopService(Intent(activity, PlaybackService::class.java))
         render()
     }.apply { text = "Выйти из YouTube" }
+    private val player = button {
+        if (prefs.getBoolean("playerAuth", false)) {
+            prefs.edit().remove("playerAuth").apply()
+        } else {
+            AlertDialog.Builder(activity).setTitle("Вход в плеер YouTube")
+                .setMessage("WalterYT будет отправлять токен выбранного аккаунта на www.youtube.com при запросе аудиоформатов. Запросы могут быть связаны с вашим аккаунтом. Поддержка экспериментальная.")
+                .setNegativeButton("Отмена", null)
+                .setPositiveButton("Включить") { _, _ ->
+                    if (prefs.contains("session")) prefs.edit().putBoolean("playerAuth", true).apply()
+                }.show()
+        }
+    }
     private fun format(value: Int) = if (value < 60) "$value мин" else "${value / 60} ч"
     private val interval = button {
         AlertDialog.Builder(activity).setTitle("Обновлять подписки")
@@ -57,6 +69,8 @@ class AccountPanel(private val activity: Activity, private val column: LinearLay
         info.text = listOfNotNull(prefs.getString("title", null), prefs.getString("status", null)).joinToString("\n")
         login.text = if (expired) "Войти повторно" else "Войти в YouTube"
         login.visibility = if (!active || expired) 0 else 8
+        player.visibility = if (active && !expired) 0 else 8
+        player.text = if (prefs.getBoolean("playerAuth", false)) "Вход в плеер · включён" else "Вход в плеер · выключен"
         logout.visibility = if (active) 0 else 8
         interval.text = "Интервал · " + format(prefs.getInt("minutes", 60))
         date.text = "Публикации с " + prefs.getString("since", LocalDate.now().minusDays(7).toString())
@@ -90,7 +104,7 @@ class AccountPanel(private val activity: Activity, private val column: LinearLay
             .putString("session", UUID.randomUUID().toString()).putBoolean("expired", false)
             .putString("status", "Ожидаем фоновую синхронизацию")
         if (email != prefs.getString("email", null)) {
-            edit.remove("channel").remove("title")
+            edit.remove("channel").remove("title").remove("playerAuth")
             activity.stopService(Intent(activity, PlaybackService::class.java))
         }
         edit.apply()
