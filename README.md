@@ -41,3 +41,9 @@ The debug APK from the **Android** workflow includes a synthetic queue and a 90-
 By default the shortest upcoming episodes appear first. Tap the sort control to cycle through the four orders. Long-press an upcoming item to move it to history without resetting its position.
 
 To repeat the checks, run **Android** from GitHub Actions on the desired branch. The emulator enables airplane mode, pauses playback, restarts the process and checks that playback advances from the saved position. The release inspection checks the APK for debug data and prints the dependency tree.
+
+### What the preview checks
+
+The debug queue contains a generated signal, plus a transfer fixture served only by the Actions runner. The latter requires the runner's loopback server and is not an online media catalog. Storage settings let you configure the forward buffer and history retention separately, from 1 to 24 hours each. Long-press an upcoming item to move it to history. The queue remembers its sort order and the player remembers playback speed.
+
+The emulator checks an upgrade from the original bootstrap, playback with the screen off, and an in-app update between player builds. The CI transfer fixture streams a WAV file while the same download writes it to disk. No Google account, OAuth credentials or production media source are included. Playback history and positions remain local. The public YouTube Data API does not expose a supported two-way watch history and resume-position interface.

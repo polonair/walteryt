@@ -32,6 +32,11 @@ jobs:
           ./gradlew :app:assembleDebug -PreleaseCode=2 -PreleaseName=0.1.1
           cp app/build/outputs/apk/debug/app-debug.apk B.apk
           bash ci/publication_test.sh
+          git fetch --depth=1 origin refs/tags/v0.1.0
+          mkdir "$RUNNER_TEMP/bootstrap"
+          git archive FETCH_HEAD | tar -x -C "$RUNNER_TEMP/bootstrap"
+          ./gradlew -p "$RUNNER_TEMP/bootstrap" :app:assembleDebug
+          cp "$RUNNER_TEMP/bootstrap/app/build/outputs/apk/debug/app-debug.apk" Bootstrap.apk
           sudo chmod 666 /dev/kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:

@@ -9,6 +9,11 @@ if [[ $1 == debug ]]; then
   python ci/manifest.py B.apk v0.1.1 1 > site/latest/download/update.json
   if python ci/manifest.py B.apk v0.1.1 2; then exit 1; fi
 fi
+if [[ $1 == debug ]]; then
+  adb install Bootstrap.apk
+  python ci/device.py baseline
+  adb uninstall top.polonair.walteryt
+fi
 adb install A.apk
 trap 'adb logcat -d -b crash | tail -80' ERR
 python ci/device.py "$1"

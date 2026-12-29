@@ -50,6 +50,15 @@ first = find("Первый запуск: .*")
 shell("am", "force-stop", pkg)
 launch()
 assert find("Первый запуск: .*") == first
+if mode == "baseline":
+    sp.run(["adb", "install", "-r", "B.apk"], check=True)
+    launch()
+    find("Версия 0.1.1 · Сборка 2")
+    assert find("Первый запуск: .*") == first
+    click("Открыть очередь")
+    find("Сигнал маяка")
+    print("Bootstrap -> offline player verified")
+    sys.exit(0)
 if mode == "debug":
     shell("cmd", "connectivity", "airplane-mode", "enable")
     try:
