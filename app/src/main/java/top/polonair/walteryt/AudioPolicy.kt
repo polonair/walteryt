@@ -23,10 +23,14 @@ data class AudioWindow(val aheadHours: Int = 3, val historyHours: Int = 3) {
     }
 
     // Input is the displayed order for one account. Already cached tail items stay on disk.
-    fun downloads(rows: List<Episode>) = prefix(
-        rows.filter { it.section != Section.HISTORY && it.availability == Availability.AVAILABLE },
-        aheadHours, Episode::remainingMs
-    ).filter { it.audioUri == null }
+    fun downloads(rows: List<Episode>, postponed: (Episode) -> Boolean = { false }): List<Episode> {
+        val eligible = rows.filter { it.section != Section.HISTORY && it.availability == Availability.AVAILABLE }
+        val (deferred, ready) = eligible.partition { it.audioUri == null && postponed(it) }
+        // Keep deferred entries as wake-up candidates only while there is space in the window.
+        val selected = prefix(ready, aheadHours, Episode::remainingMs)
+        val missing = selected.filter { it.audioUri == null }
+        return if (selected.sumOf { it.remainingMs } < aheadHours * 3_600_000L) missing + deferred else missing
+    }
 
     fun expiredHistory(rows: List<Episode>): List<Episode> {
         val history = rows.filter { it.section == Section.HISTORY }.asReversed()

@@ -42,12 +42,20 @@ internal data class Pause(val item: Long, val global: Long, val logins: Int)
 internal fun refusalPause(problem: AudioProblem, now: Long, previousLogins: Int): Pause {
     val logins = if (problem.kind == Refusal.LOGIN) previousLogins + 1 else 0
     val global = when {
-        problem.kind == Refusal.LIMIT || logins >= 2 -> now + HOUR
+        problem.kind == Refusal.LIMIT -> now + HOUR
         problem.kind == Refusal.SERVER -> now + 5 * MINUTE
         else -> 0L
     }
-    return Pause(now + 30 * MINUTE, maxOf(global, problem.until), logins.coerceAtMost(2))
+    return Pause(now + 30 * MINUTE, maxOf(global, problem.until), logins.coerceAtMost(7))
 }
 
 internal fun deadline(global: Long, item: Long, automatic: Long, manual: Boolean) =
     maxOf(global, item, if (manual) 0L else automatic)
+
+// Only the rejected episode waits 30 minutes. Slow down successive player refusals.
+internal fun nextLoginAttempt(now: Long, consecutive: Int): Long =
+    now + minOf(5 * MINUTE, 5000L shl (consecutive - 1).coerceIn(0, 6))
+
+internal fun legacyLoginPause(reason: String) =
+    reason.endsWith("YouTube требует проверки пользователя") ||
+    reason.endsWith("YouTube требует входа для воспроизведения. Подписки доступны отдельно")

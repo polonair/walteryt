@@ -20,13 +20,36 @@ class RequestPacingTest {
         return assertThrows(AudioProblem::class.java) { PublicAudio.select(row(0), response) }
     }
 
-    @Test fun localRefusalThenGlobalPause() {
+    @Test fun loginRefusalsOnlyPostponeTheRejectedItem() {
         val error = login("Sign in")
         val first = refusalPause(error, now, 0)
         assertEquals(now + 30 * MINUTE, first.item)
         assertEquals(0L, first.global)
-        assertEquals(now + HOUR, refusalPause(error, now, first.logins).global)
-        assertEquals(now + HOUR, refusalPause(login("Confirm you're not a bot"), now, 0).global)
+        assertEquals(0L, refusalPause(error, now, first.logins).global)
+        val challenge = refusalPause(login("Confirm you're not a bot"), now, 0)
+        assertEquals(0L, challenge.global)
+        assertEquals(now + 30 * MINUTE, challenge.item)
+        assertEquals(now + 5000L, nextLoginAttempt(now, challenge.logins))
+        assertEquals(now + 10000L, nextLoginAttempt(now, 2))
+        assertEquals(now + 5 * MINUTE, nextLoginAttempt(now, 100))
+    }
+
+    @Test fun skippedLongItemDoesNotBlockTheWindowOrChangeQueueOrder() {
+        val long = row(1).copy(durationMs = 4 * HOUR)
+        val next = row(2).copy(videoId = "second")
+        val rows = listOf(long, next)
+        val window = AudioWindow()
+        assertEquals(listOf(long), window.downloads(rows))
+        assertEquals(next, window.downloads(rows) { it == long }.first())
+        assertEquals(rows, window.downloads(rows) { true })
+        assertEquals(listOf(long), window.downloads(rows))
+    }
+
+    @Test fun migrateOnlyOldPlayerLoginPauses() {
+        assertTrue(legacyLoginPause("TV · YouTube требует проверки пользователя"))
+        assertTrue(legacyLoginPause("VISION · YouTube требует входа для воспроизведения. Подписки доступны отдельно"))
+        assertFalse(legacyLoginPause("Плеер YouTube · HTTP 429"))
+        assertFalse(legacyLoginPause("Аудиосервер · HTTP 503"))
     }
 
     @Test fun explicitServerDelayWins() {

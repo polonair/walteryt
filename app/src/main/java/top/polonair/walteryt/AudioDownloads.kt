@@ -43,7 +43,8 @@ class AudioDownloads(
     private var active: Episode? = null
     private var manual: Episode? = null
     private var consent = false
-    private var plan = emptyList<Episode>()
+    private var ordered = emptyList<Episode>()
+    private var window = AudioWindow()
     private val limits = context.getSharedPreferences("audio-pacing", Context.MODE_PRIVATE)
     private var interval = 5 * MINUTE
     private var wakeup: Job? = null
@@ -57,7 +58,7 @@ class AudioDownloads(
             limits.getLong("auto", 0), manual)
     }
 
-    private fun clock(time: Long) = java.text.SimpleDateFormat("dd.MM HH:mm", java.util.Locale.ROOT)
+    private fun clock(time: Long) = java.text.SimpleDateFormat("dd.MM HH:mm:ss", java.util.Locale.ROOT)
         .format(java.util.Date(time))
 
     private fun waitFor(time: Long) {
@@ -76,8 +77,14 @@ class AudioDownloads(
         val now = System.currentTimeMillis()
         val problem = error as? AudioProblem ?: AudioProblem("Ошибка загрузки")
         val pause = refusalPause(problem, now, limits.getInt("logins", 0))
-        limits.edit().putLong(itemKey(item), pause.item).putLong("global", maxOf(pause.global, limits.getLong("global", 0)))
-            .putInt("logins", pause.logins).putString("reason", status).apply()
+        val edit = limits.edit().putLong(itemKey(item), pause.item)
+            .putLong("global", maxOf(pause.global, limits.getLong("global", 0)))
+            .putInt("logins", pause.logins).putString("reason", status)
+        if (problem.kind == Refusal.LOGIN) {
+            edit.putLong("auto", nextLoginAttempt(now, pause.logins))
+                .putString("reason", "Пропущен выпуск «${item.title.take(32)}» · ${problem.explanation}")
+        }
+        edit.apply()
     }
     private var policy = NetworkMode.WIFI
     private var lastNetwork: Network? = null
@@ -103,6 +110,13 @@ class AudioDownloads(
     }
 
     init {
+        if (!BuildConfig.DEBUG && !limits.getBoolean("perItemLogin", false)) {
+            val edit = limits.edit().putBoolean("perItemLogin", true)
+            if (legacyLoginPause(limits.getString("reason", "").orEmpty())) {
+                edit.remove("global").remove("auto").remove("reason").remove("logins")
+            }
+            edit.apply()
+        }
         manager.registerDefaultNetworkCallback(listener)
         if (!BuildConfig.DEBUG) context.session.registerOnSharedPreferenceChangeListener(sessionListener)
     }
@@ -142,9 +156,10 @@ class AudioDownloads(
         schedule()
     }
 
-    fun update(items: List<Episode>, network: NetworkMode, rows: List<Episode>) {
-        interval = autoInterval(rows, System.currentTimeMillis(), items.size)
-        plan = items
+    fun update(rows: List<Episode>, network: NetworkMode, budget: AudioWindow) {
+        ordered = rows
+        window = budget
+        interval = autoInterval(rows, System.currentTimeMillis(), budget.downloads(rows).size)
         policy = network
         schedule()
     }
@@ -175,7 +190,9 @@ class AudioDownloads(
             networkBlocked -> emptyList()
             selected != null -> listOf(selected)
             policy.permission(network, false, false) == Permission.ALLOWED ->
-                plan.filter { allowed(it) && canResolve(it) }
+                window.downloads(ordered) { item ->
+                    !BuildConfig.DEBUG && limits.getLong(itemKey(item), 0) > now
+                }.filter { allowed(it) && canResolve(it) }
             else -> emptyList()
         }
         val wanted = candidates.firstOrNull {
@@ -190,7 +207,9 @@ class AudioDownloads(
             val next = candidates.minOfOrNull { earliest(it, selected != null) }
             if (next != null) {
                 val reason = limits.getString("reason", "").orEmpty()
-                status = listOf(reason, "Следующая попытка после ${clock(next)}").filter { it.isNotBlank() }.joinToString(" · ")
+                val action = if (candidates.any { limits.getLong(itemKey(it), 0) <= now })
+                    "Следующий выпуск" else "Повтор"
+                status = listOf(reason, "$action после ${clock(next)}").filter { it.isNotBlank() }.joinToString(" · ")
                 waitFor(next)
             } else {
                 wakeup?.cancel()
@@ -243,7 +262,6 @@ class AudioDownloads(
                 }
                 if (!BuildConfig.DEBUG) limits.edit().remove(itemKey(wanted)).remove("logins").remove("reason").apply()
                 active = null
-                plan = plan.filterNot { it.videoId == wanted.videoId }
                 status = ""
                 ready(wanted, Uri.fromFile(target).toString(), requested && !started)
             } catch (e: Exception) {

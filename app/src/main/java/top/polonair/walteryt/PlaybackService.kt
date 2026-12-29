@@ -36,7 +36,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun replan() {
-        downloads.update(window.downloads(rows.ordered(order)), mode, rows)
+        downloads.update(rows.ordered(order), mode, window)
     }
 
     private fun startPartial(item: Episode, file: java.io.File, length: Long) {
