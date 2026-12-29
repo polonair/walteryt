@@ -133,15 +133,18 @@ if mode == "debug":
     audio = sp.Popen([sys.executable, "ci/audio_server.py"])
     atexit.register(audio.terminate)
     width, height = map(int, re.findall(r"(\d+)x(\d+)", shell("wm", "size"))[-1])
-    shell("input", "swipe", str(width//2), str(height*2//3), str(width//2), str(height//4), "400")
+    find("Сначала длинные")
+    for _ in range(2):
+        shell("input", "swipe", str(width//2), str(height//2), str(width//2), str(height//8), "300")
+        time.sleep(.6)
     click("Тест загрузки")
     time.sleep(8)
+    part = "files/audio/offline-fixture/episode-4.audio"
+    print(shell("run-as", pkg, "ls", "-l", part + ".part"), flush=True)
     shell("input", "keyevent", "KEYCODE_MEDIA_PAUSE")
     find("Слушать")
     streamed = find(r"0:[0-9]{2} / 1:30")
     assert 1 <= int(streamed[2:4]) <= 14, streamed
-    part = "files/audio/offline-fixture/episode-4.audio"
-    print(shell("run-as", pkg, "ls", "-l", part + ".part"), flush=True)
     for _ in range(35):
         if shell("run-as", pkg, "sh", "-c", f"'test -f {part} && echo done || echo wait'") == "done":
             break
