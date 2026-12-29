@@ -75,12 +75,19 @@ class QueueActivity : ComponentActivity() {
     }
 
     private fun requestAudio(item: Episode) {
+        fun download(consent: Boolean) {
+            if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 201)
+            }
+            playback.downloads.request(item, consent)
+        }
         when (playback.downloads.permission(false)) {
             Permission.WAIT -> Toast.makeText(this, "Нет подключения к сети", Toast.LENGTH_SHORT).show()
-            Permission.ALLOWED -> playback.downloads.request(item, false)
+            Permission.ALLOWED -> download(false)
             Permission.ASK -> AlertDialog.Builder(this).setTitle("Мобильная сеть")
                 .setMessage("Скачать только «${item.title}» через мобильную сеть?")
-                .setPositiveButton("Скачать") { _, _ -> playback.downloads.request(item, true) }
+                .setPositiveButton("Скачать") { _, _ -> download(true) }
                 .setNegativeButton("Отмена", null).show()
         }
     }

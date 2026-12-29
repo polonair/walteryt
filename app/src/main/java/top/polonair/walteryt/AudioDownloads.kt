@@ -1,5 +1,8 @@
 package top.polonair.walteryt
 
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
@@ -16,6 +19,24 @@ class AudioDownloads(
     private val ready: (Episode, String, Boolean) -> Unit
 ) {
     private val manager = requireNotNull(context.getSystemService(ConnectivityManager::class.java))
+    private val notices = requireNotNull(context.getSystemService(NotificationManager::class.java))
+    private var percent = -1
+
+    private fun progress(item: Episode, value: Int) {
+        if (value == percent || !notices.areNotificationsEnabled()) return
+        percent = value
+        notices.createNotificationChannel(NotificationChannel("downloads", "Загрузка аудио", NotificationManager.IMPORTANCE_LOW))
+        notices.notify(201, Notification.Builder(context, "downloads")
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentTitle(item.title).setOngoing(true).setOnlyAlertOnce(true)
+            .setProgress(100, value, false).build())
+    }
+
+    private fun clearProgress() {
+        percent = -1
+        notices.cancel(201)
+    }
+
     private val transfers = Transfers()
     private var running: Job? = null
     private var active: Episode? = null
@@ -41,6 +62,7 @@ class AudioDownloads(
     fun close() {
         manager.unregisterNetworkCallback(listener)
         running?.cancel()
+        clearProgress()
     }
 
     private fun connection(): Connection {
@@ -80,6 +102,7 @@ class AudioDownloads(
         }
         if (active?.videoId == wanted?.videoId && running?.isActive == true) return
         running?.cancel()
+        clearProgress()
         active = wanted ?: run { active = null; return }
         val source = sourceFor(wanted) ?: return
         val directory = File(context.filesDir, "audio/" + Uri.encode(wanted.accountId))
@@ -88,6 +111,10 @@ class AudioDownloads(
             var started = false
             try {
                 if (!target.exists() || target.length() != source.length) transfers.download(source, target) { offset ->
+                    scope.launch {
+                        if (active == wanted && running?.isActive == true)
+                            progress(wanted, (offset * 20 / source.length).toInt() * 5)
+                    }
                     if (offset >= 65536) {
                         scope.launch(Dispatchers.Main.immediate) {
                             if (!started && manual?.videoId == wanted.videoId && active == wanted) {
@@ -98,6 +125,7 @@ class AudioDownloads(
                     }
                 }
                 ensureActive()
+                clearProgress()
                 val selected = manual?.videoId == wanted.videoId
                 if (selected) {
                     manual = null
