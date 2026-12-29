@@ -56,4 +56,4 @@ The Android OAuth client is identified by the package name and signing certifica
 
 The default sync period is one hour. WorkManager may defer work. Opening the app does not fetch the catalog. Each sync looks up the current channel, paginates subscriptions, batches channels and video details, and scans upload playlists until an entire page predates the cutoff. This optimization may miss out-of-order publications. Very large subscriptions can exhaust API quota. Private or missing entries are not treated as proof of deletion.
 
-For a signed test build, dispatch **Android** on main with the YouTube preview option. The workflow retains the signed APK for seven days without creating a release. This preview uses the installed stable version code so the next higher stable code can update it.
+For a signed test build, push a version tag with the `-preview.` suffix and a sequence number. The workflow retains the signed APK for seven days without creating a release. This preview uses the installed stable version code so the next higher stable code can update it.

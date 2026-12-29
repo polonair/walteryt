@@ -1,13 +1,5 @@
 name: Android
-on:
-  push:
-  pull_request:
-  workflow_dispatch:
-    inputs:
-      youtube_preview:
-        description: Sign a YouTube preview on main without publishing a release
-        type: boolean
-        default: false
+on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
@@ -53,21 +45,21 @@ jobs:
           script: bash ci/emulator.sh debug
       - name: Check release contents
         run: |
-          if [[ "${{ inputs.youtube_preview }}" == true ]]; then
+          if [[ "${{ contains(github.ref, '-preview.') }}" == true ]]; then
             ./gradlew :app:assembleRelease -PreleaseCode=2 -PreleaseName=0.1.2-preview
           else
             ./gradlew :app:assembleRelease
           fi
           python ci/release_contents.py
       - uses: actions/upload-artifact@v4
-        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.youtube_preview)
+        if: startsWith(github.ref, 'refs/tags/v')
         with:
           name: unsigned
           path: app/build/outputs/apk/release/app-release-unsigned.apk
           if-no-files-found: error
   publish:
     needs: verify
-    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.youtube_preview)
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
     environment: release
     concurrency: release
     permissions:
@@ -94,7 +86,7 @@ jobs:
           apksigner verify --print-certs WalterYT.apk | tee cert.txt
           grep -Fi 'certificate SHA-256 digest: f5a9b6e6dbbf41480e0559759642001a2f95121d1dc1011ef179ae96b350924e' cert.txt
       - name: Archive signed test APK
-        if: github.event_name == 'workflow_dispatch'
+        if: contains(github.ref, '-preview.')
         uses: actions/upload-artifact@v4
         with:
           name: WalterYT-YouTube-preview
@@ -102,7 +94,7 @@ jobs:
           retention-days: 7
           if-no-files-found: error
       - name: Publish checked assets
-        if: github.event_name == 'push'
+        if: "!contains(github.ref, '-preview.')"
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash ci/publish.sh
