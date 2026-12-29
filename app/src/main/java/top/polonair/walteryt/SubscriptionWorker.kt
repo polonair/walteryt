@@ -70,6 +70,10 @@ class SubscriptionWorker(private val app: Context, params: WorkerParameters) : C
                 val events = api.catalog(owner, channels, policy, waiting)
                 checkSession()
                 db.mergeCatalog(owner, events, policy)
+                synchronized(prefs) {
+                    checkSession()
+                    prefs.edit().putLong("revision", System.currentTimeMillis()).apply()
+                }
                 status("Подписок: ${channels.size} · В библиотеке: ${db.queue().read(owner.id).size}")
             } finally { db.close() }
             Result.success()

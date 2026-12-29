@@ -17,6 +17,9 @@ import kotlinx.coroutines.launch
 
 class QueueActivity : ComponentActivity() {
     private lateinit var playback: PlaybackService
+    private val catalogListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (!BuildConfig.DEBUG && (key == "revision" || key == "channel") && !isFinishing) recreate()
+    }
     private val current get() = playback.current
     private var scrub: SeekBar? = null
     private val connection = object : ServiceConnection {
@@ -37,6 +40,7 @@ class QueueActivity : ComponentActivity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        session.registerOnSharedPreferenceChangeListener(catalogListener)
         onBackPressedDispatcher.addCallback(this, back)
         bindService(Intent(this, PlaybackService::class.java).setAction("local"), connection, BIND_AUTO_CREATE)
         lifecycleScope.launch {
@@ -268,6 +272,7 @@ class QueueActivity : ComponentActivity() {
 
     override fun onDestroy() {
         if (::playback.isInitialized) playback.changed = null
+        session.unregisterOnSharedPreferenceChangeListener(catalogListener)
         unbindService(connection)
         super.onDestroy()
     }
