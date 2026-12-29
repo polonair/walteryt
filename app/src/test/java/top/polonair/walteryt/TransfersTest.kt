@@ -24,7 +24,7 @@ class TransfersTest {
         val server = ServerSocket().apply { bind(InetSocketAddress("127.0.0.1", 0)) }
         val executor = Executors.newCachedThreadPool()
         val dir = kotlin.io.path.createTempDirectory().toFile()
-        val data = ByteArray(240000) { it.toByte() }
+        val data = ByteArray(4 * 1024 * 1024 + 1024) { it.toByte() }
         val offsets = java.util.concurrent.CopyOnWriteArrayList<Int>()
         val active = AtomicInteger()
         val peak = AtomicInteger()
@@ -37,16 +37,17 @@ class TransfersTest {
                         val headers = generateSequence { input.readLine() }.takeWhile { line -> line.isNotEmpty() }.toList()
                         val range = headers.find { line -> line.startsWith("Range:", true) }
                         val start = range?.substringAfter("bytes=")?.substringBefore("-")?.toInt() ?: 0
+                        val end = range?.substringAfterLast("-")?.toIntOrNull() ?: data.lastIndex
                         offsets.add(start)
                         peak.accumulateAndGet(active.incrementAndGet(), ::maxOf)
                         try {
                             Thread.sleep(100)
-                            val status = if (start == 0) "200 OK" else "206 Partial Content"
+                            val status = if (range == null) "200 OK" else "206 Partial Content"
                             val response = "HTTP/1.1 $status\r\nConnection: close\r\nETag: \"track\"\r\n" +
-                                "Content-Range: bytes $start-${data.lastIndex}/${data.size}\r\n" +
-                                "Content-Length: ${data.size - start}\r\n\r\n"
+                                "Content-Range: bytes $start-$end/${data.size}\r\n" +
+                                "Content-Type: audio/mp4\r\nContent-Length: ${end + 1 - start}\r\n\r\n"
                             it.getOutputStream().write(response.toByteArray())
-                            it.getOutputStream().write(data, start, data.size - start)
+                            it.getOutputStream().write(data, start, end + 1 - start)
                         } finally { active.decrementAndGet() }
                     }
                 }
@@ -71,6 +72,11 @@ class TransfersTest {
             assertArrayEquals(data, two.await().readBytes())
             assertTrue(offset in offsets)
             assertEquals(1, peak.get())
+            offsets.clear()
+            val media = src.copy(etag = null, revision = "140:123", userAgent = PlayerProfile.TV.agent)
+            val actual = resumed.download(media, dir.resolve("ranged"))
+            assertEquals(listOf(0, 4 * 1024 * 1024), offsets.toList())
+            assertArrayEquals(data, actual.readBytes())
         } finally {
             server.close()
             executor.shutdownNow()

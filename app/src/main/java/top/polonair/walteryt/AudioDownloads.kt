@@ -235,6 +235,7 @@ class AudioDownloads(
                 }
                 ensureActive()
                 clearProgress()
+                if (!BuildConfig.DEBUG) PublicAudio.resolver.confirmed(source)
                 val requested = manual?.videoId == wanted.videoId
                 if (requested) {
                     manual = null
@@ -248,6 +249,7 @@ class AudioDownloads(
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 ensureActive()
+                if (!BuildConfig.DEBUG) PublicAudio.resolver.invalidate(wanted)
                 val issue = networkIssue(e)
                 status = if (issue != null) "$site · ${issue.label}. Нажмите выпуск для повтора."
                     else (e as? AudioProblem)?.explanation ?: "Ошибка загрузки · ${e.javaClass.simpleName}"

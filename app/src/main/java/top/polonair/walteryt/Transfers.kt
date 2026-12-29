@@ -30,7 +30,16 @@ data class AudioSource(val url: URL, val length: Long, val etag: String?,
                        val userAgent: String? = null) {
     init { require(length > 0 && (etag == null || etag.matches(Regex("\"[a-zA-Z0-9._-]+\"")))) }
 
-    fun open(offset: Long): InputStream {
+    class Response(input: InputStream, val endExclusive: Long, private val connection: HttpURLConnection) :
+        java.io.FilterInputStream(input) {
+        override fun close() {
+            try { super.close() } finally { connection.disconnect() }
+        }
+    }
+
+    fun open(offset: Long): Response {
+        val end = if (userAgent != null && length - offset > 4L * 1024 * 1024)
+            offset + 4L * 1024 * 1024 else length
         val connection = url.openConnection() as HttpURLConnection
         try {
             connection.instanceFollowRedirects = false
@@ -38,8 +47,8 @@ data class AudioSource(val url: URL, val length: Long, val etag: String?,
             connection.connectTimeout = 10000
             connection.readTimeout = 10000
             connection.setRequestProperty("Accept-Encoding", "identity")
-            if (offset > 0) {
-                connection.setRequestProperty("Range", "bytes=$offset-")
+            if (offset > 0 || end < length) {
+                connection.setRequestProperty("Range", if (end == length) "bytes=$offset-" else "bytes=$offset-${end - 1}")
                 etag?.let { connection.setRequestProperty("If-Range", it) }
             }
             val status = connection.responseCode
@@ -47,18 +56,14 @@ data class AudioSource(val url: URL, val length: Long, val etag: String?,
             if (etag == null && !connection.contentType.orEmpty().substringBefore(';').trim().let {
                     it in setOf("audio/webm", "audio/mp4", "application/octet-stream")
                 }) throw AudioProblem("Сервер не вернул аудио")
+            val actualEnd = if (status == 200) length else end
             if ((etag != null && connection.getHeaderField("ETag") != etag) ||
-                (connection.contentLengthLong >= 0 && connection.contentLengthLong != length - offset) ||
-                (offset == 0L && status != 200) ||
-                (offset > 0 && (status != 206 ||
-                    connection.getHeaderField("Content-Range") != "bytes $offset-${length - 1}/$length"))) {
+                (connection.contentLengthLong >= 0 && connection.contentLengthLong != actualEnd - offset) ||
+                (status == 200 && offset != 0L) ||
+                (status == 206 && connection.getHeaderField("Content-Range") != "bytes $offset-${end - 1}/$length")) {
                 throw IOException("Unconfirmed audio revision or range")
             }
-            return object : java.io.FilterInputStream(connection.inputStream) {
-                override fun close() {
-                    try { super.close() } finally { connection.disconnect() }
-                }
-            }
+            return Response(connection.inputStream, actualEnd, connection)
         } catch (e: Exception) {
             connection.disconnect()
             throw e
@@ -90,13 +95,14 @@ class Transfers {
                 }
                 var offset = part.length()
                 if (offset > source.length) throw IOException("Invalid partial length")
-                if (offset < source.length) {
+                while (offset < source.length) {
+                    ensureActive()
                     retryConnection(notice) { source.open(offset) }.use { input ->
                         part.outputStreamAppend().use { out ->
                             val bytes = ByteArray(32768)
-                            while (offset < source.length) {
+                            while (offset < input.endExclusive) {
                                 ensureActive()
-                                val n = input.read(bytes, 0, minOf(bytes.size.toLong(), source.length - offset).toInt())
+                                val n = input.read(bytes, 0, minOf(bytes.size.toLong(), input.endExclusive - offset).toInt())
                                 if (n < 0) throw EOFException()
                                 out.write(bytes, 0, n)
                                 offset += n

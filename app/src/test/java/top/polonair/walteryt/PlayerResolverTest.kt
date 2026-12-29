@@ -1,0 +1,68 @@
+package top.polonair.walteryt
+
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+
+class PlayerResolverTest {
+    private val item = Episode("user", "12345678901", "Test", "Test", 0, 100000)
+    private fun response(id: String) = JSONObject("""{
+        "playabilityStatus":{"status":"OK"}, "videoDetails":{"videoId":"$id"},
+        "streamingData":{"expiresInSeconds":"120","adaptiveFormats":[
+          {"mimeType":"audio/mp4","itag":140,"bitrate":64000,"contentLength":"900000",
+          "url":"https://example.googlevideo.com/a","lastModified":"1234"}]}}""")
+
+    @Test fun limitedFallbackRemembersOnlyValidatedProfile() = runBlocking {
+        var clock = 0L
+        val calls = mutableListOf<PlayerProfile>()
+        val resolver = PlayerResolver({ row, profile ->
+            calls.add(profile)
+            response(row.videoId).apply { if (profile == PlayerProfile.TV) remove("streamingData") }
+        }, { clock }, { clock += it })
+        val result = resolver.resolve(item)
+        assertEquals(5000L, clock)
+        assertEquals(listOf(PlayerProfile.TV, PlayerProfile.VISION), calls)
+        assertEquals(PlayerProfile.VISION.agent, result.userAgent)
+        resolver.confirmed(result)
+        resolver.resolve(item.copy(videoId = "abcdefghijk"))
+        assertEquals(3, calls.size)
+        assertEquals(PlayerProfile.VISION, calls.last())
+    }
+
+    @Test fun cacheIsScopedAndExpiresEarly() = runBlocking {
+        var requests = 0
+        var now = 0L
+        val resolver = PlayerResolver({ row, _ -> requests++; response(row.videoId) }, { now }, { now += it })
+        resolver.resolve(item)
+        resolver.resolve(item)
+        assertEquals(1, requests)
+        now += 60000
+        resolver.resolve(item)
+        resolver.resolve(item.copy(accountId = "second"))
+        assertEquals(3, requests)
+        resolver.invalidate(item.copy(accountId = "second"))
+        resolver.resolve(item.copy(accountId = "second"))
+        assertEquals(4, requests)
+    }
+
+    @Test fun noProfileCyclingOnDenial() = runBlocking {
+        for (code in listOf("LOGIN_REQUIRED", "UNPLAYABLE", "ERROR", "429")) {
+            var requests = 0
+            val resolver = PlayerResolver({ _, _ ->
+                requests++
+                if (code == "429") throw httpProblem("player", 429, null)
+                JSONObject("""{"playabilityStatus":{"status":"$code"}}""")
+            })
+            assertTrue(runCatching { resolver.resolve(item) }.exceptionOrNull() is AudioProblem)
+            assertEquals(1, requests)
+        }
+    }
+
+    @Test fun rejectAutoDubEvenWithMisleadingLabel() {
+        val data = response(item.videoId)
+        data.getJSONObject("streamingData").getJSONArray("adaptiveFormats").getJSONObject(0)
+            .put("audioTrack", JSONObject("""{"isAutoDubbed":true,"displayName":"Original"}"""))
+        assertThrows(NoDirectFormat::class.java) { PublicAudio.select(item, data) }
+    }
+}
