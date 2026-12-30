@@ -138,7 +138,9 @@ class PlaybackService : MediaSessionService() {
                 user = account.id
                 rows = db.queue().read(user)
                 order = Order.entries.firstOrNull { it.name == prefs.getString(user, null) } ?: Order.SHORTEST
-                options = PlaybackOptions(prefs.getInt("$user.speed", 10), prefs.getInt("$user.back", 15),
+                val speed = prefs.getInt("speed", prefs.getInt("$user.speed", 10))
+                if (!prefs.contains("speed")) prefs.edit().putInt("speed", speed).apply()
+                options = PlaybackOptions(speed, prefs.getInt("$user.back", 15),
                     prefs.getInt("$user.forward", 30), prefs.getBoolean("$user.skip", false))
                 window = AudioWindow(prefs.getInt("$user.aheadHours", 3), prefs.getInt("$user.historyHours", 3))
                 mode = NetworkMode.entries.firstOrNull { it.name == prefs.getString("$user.network", null) } ?: NetworkMode.WIFI
@@ -261,11 +263,17 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
+    fun setSpeed(tenths: Int) {
+        if (tenths == options.speedTenths) return
+        options = options.copy(speedTenths = tenths)
+        prefs.edit().putInt("speed", tenths).apply()
+        engine.setPlaybackSpeed(tenths / 10f)
+    }
+
     fun configure(value: PlaybackOptions) {
         options = value
-        prefs.edit().putInt("$user.speed", value.speedTenths).putInt("$user.back", value.backSeconds)
+        prefs.edit().putInt("$user.back", value.backSeconds)
             .putInt("$user.forward", value.aheadSeconds).putBoolean("$user.skip", value.skipEpisodes).apply()
-        engine.setPlaybackSpeed(value.speedTenths / 10f)
         changed?.invoke()
     }
 

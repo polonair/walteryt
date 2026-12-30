@@ -204,13 +204,6 @@ class QueueActivity : ComponentActivity() {
                     }
                     true
                 }
-            list.button("Скорость · ${options.speedTenths / 10f}×") {
-                val speeds = (5..30).map { "${it / 10f}×" }.toTypedArray()
-                AlertDialog.Builder(this).setTitle("Скорость").setSingleChoiceItems(speeds, options.speedTenths - 5) { dialog, index ->
-                    playback.configure(options.copy(speedTenths = index + 5))
-                    dialog.dismiss()
-                }.show()
-            }
             val timer = playback.timer
             val sleepLabel = if (timer.endOfEpisode) "до конца выпуска" else timer.deadline?.let {
                 "${(it - SystemClock.elapsedRealtime() + 59999) / 60000} мин"
@@ -274,13 +267,64 @@ class QueueActivity : ComponentActivity() {
                 setOnClickListener { render(true) }
             }
             clock = root.label("", 16f).apply { gravity = Gravity.CENTER }
-            toggle = root.button("") {
+            val controls = LinearLayout(this)
+            root.addView(controls)
+            toggle = controls.button("") {
                 if (active.audioUri == null && !playback.hasMedia) requestAudio(active) else playback.toggle()
                 refresh()
             }
+            toggle.layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            rate = controls.button("") { speedDialog() }
             refresh()
         }
         setContentView(root)
+    }
+
+    private lateinit var rate: Button
+
+    private fun speedLabel(tenths: Int) = "${tenths / 10f}×"
+
+    private fun speedDialog() {
+        val panel = column().apply { setPadding(pad, pad, pad, 0) }
+        val stepper = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        val slider = SeekBar(this).apply { max = 25 }
+        panel.addView(stepper)
+        val minus = stepper.button("−0.1") {}
+        val value = stepper.label("", 26f, mint).apply {
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        }
+        val plus = stepper.button("+0.1") {}
+        panel.addView(slider, LinearLayout.LayoutParams(-1, pad * 3))
+        val presets = LinearLayout(this)
+        panel.addView(presets)
+        fun select(tenths: Int) {
+            playback.setSpeed(tenths)
+            value.text = speedLabel(tenths)
+            slider.progress = tenths - 5
+            slider.contentDescription = "Скорость ${value.text}"
+            minus.isEnabled = tenths > 5
+            plus.isEnabled = tenths < 30
+            refresh()
+        }
+        minus.setOnClickListener { select(playback.options.speedTenths - 1) }
+        plus.setOnClickListener { select(playback.options.speedTenths + 1) }
+        slider.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(view: SeekBar, progress: Int, fromUser: Boolean) {
+                if (fromUser) select(progress + 5)
+            }
+            override fun onStartTrackingTouch(view: SeekBar) {}
+            override fun onStopTrackingTouch(view: SeekBar) {}
+        })
+        for (speed in listOf(10, 12, 15, 20)) {
+            presets.button(speedLabel(speed)) { select(speed) }.apply {
+                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                setPadding(0, 0, 0, 0)
+            }
+        }
+        select(playback.options.speedTenths)
+        AlertDialog.Builder(this).setTitle("Скорость воспроизведения")
+            .setView(panel).setPositiveButton("Готово", null).show()
     }
 
     private fun refresh() {
@@ -289,6 +333,11 @@ class QueueActivity : ComponentActivity() {
         scrub?.let { if (!it.isPressed) it.progress = playback.position.toInt() }
         val stamp = "${time(playback.position)} / ${time(item.durationMs)}"
         if (clock.text != stamp) clock.text = stamp
+        val speed = speedLabel(playback.options.speedTenths)
+        if (rate.text != speed) {
+            rate.text = speed
+            rate.contentDescription = "Скорость воспроизведения · $speed"
+        }
         val title = if (playback.playing) "Пауза" else "Слушать"
         if (toggle.text != title) toggle.text = title
     }
