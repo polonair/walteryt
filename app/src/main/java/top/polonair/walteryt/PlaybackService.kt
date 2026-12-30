@@ -271,7 +271,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     fun configure(value: PlaybackOptions) {
-        options = value
+        options = value.copy(speedTenths = options.speedTenths)
         prefs.edit().putInt("$user.back", value.backSeconds)
             .putInt("$user.forward", value.aheadSeconds).putBoolean("$user.skip", value.skipEpisodes).apply()
         changed?.invoke()

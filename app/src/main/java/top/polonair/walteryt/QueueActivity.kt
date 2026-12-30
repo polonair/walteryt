@@ -193,14 +193,14 @@ class QueueActivity : ComponentActivity() {
             list.button("Назад на ${options.backSeconds} с") { playback.jump(false) }
                 .setOnLongClickListener {
                     choose("Назад, секунд", 5..60, options.backSeconds) {
-                        playback.configure(options.copy(backSeconds = it))
+                        playback.configure(playback.options.copy(backSeconds = it))
                     }
                     true
                 }
             list.button("Вперёд на ${options.aheadSeconds} с") { playback.jump(true) }
                 .setOnLongClickListener {
                     choose("Вперёд, секунд", 5..60, options.aheadSeconds) {
-                        playback.configure(options.copy(aheadSeconds = it))
+                        playback.configure(playback.options.copy(aheadSeconds = it))
                     }
                     true
                 }
@@ -210,7 +210,7 @@ class QueueActivity : ComponentActivity() {
             } ?: "выкл."
             list.button("Таймер · $sleepLabel") { sleep() }
             list.button(if (options.skipEpisodes) "Гарнитура · выпуски" else "Гарнитура · перемотка") {
-                playback.configure(options.copy(skipEpisodes = !options.skipEpisodes))
+                playback.configure(playback.options.copy(skipEpisodes = !options.skipEpisodes))
             }
         } else {
             list.label("Очередь", 28f).setTypeface(null, Typeface.BOLD)
