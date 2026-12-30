@@ -47,12 +47,17 @@ def click(text):
 launch()
 if mode == "media":
     click("Открыть очередь")
+    click("Сигнал маяка")
     click("1.0×")
+    time.sleep(.5)
     with open("media-speed.png", "wb") as file:
         sp.run(["adb", "exec-out", "screencap", "-p"], stdout=file, check=True)
     click("1.2×")
     click(r"\+0\.1")
     click("Готово")
+    find("1.3×")
+    click("Гарнитура · перемотка")
+    find("Гарнитура · выпуски")
     find("1.3×")
     shell("am", "force-stop", pkg)
     launch()
@@ -101,9 +106,12 @@ if mode == "media":
     capture("lock")
     playback_state(3)
     shell("wm", "dismiss-keyguard")
-    launch()
-    click("Открыть очередь")
     shell("input", "keyevent", "KEYCODE_MEDIA_PAUSE")
+    playback_state(2)
+    launch()
+    # Android can restore the queue directly when bringing its task forward.
+    if find("Открыть очередь|Слушать") == "Открыть очередь":
+        click("Открыть очередь")
     find("Слушать")
     click("Ночная смена")
     time.sleep(2)
