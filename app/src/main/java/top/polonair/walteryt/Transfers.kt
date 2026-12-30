@@ -5,6 +5,7 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
+import java.net.URI
 import java.net.URL
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -25,6 +26,9 @@ fun NetworkMode.permission(network: Connection, manual: Boolean, consent: Boolea
     else -> Permission.ASK
 }
 
+internal fun URI.isAudioServer() = scheme == "https" && host?.endsWith(".googlevideo.com") == true &&
+    userInfo == null && port in setOf(-1, 443) && rawFragment == null
+
 data class AudioSource(val url: URL, val length: Long, val etag: String?,
                        val revision: String = requireNotNull(etag), val resumable: Boolean = true,
                        val userAgent: String? = null) {
@@ -37,37 +41,59 @@ data class AudioSource(val url: URL, val length: Long, val etag: String?,
         }
     }
 
-    fun open(offset: Long): Response {
+    private var endpoint = url
+
+    internal fun open(offset: Long, connect: (URL) -> HttpURLConnection = {
+        it.openConnection() as HttpURLConnection
+    }): Response {
         val end = if (userAgent != null && length - offset > 4L * 1024 * 1024)
             offset + 4L * 1024 * 1024 else length
-        val connection = url.openConnection() as HttpURLConnection
-        try {
-            connection.instanceFollowRedirects = false
-            userAgent?.let { connection.setRequestProperty("User-Agent", it) }
-            connection.connectTimeout = 10000
-            connection.readTimeout = 10000
-            connection.setRequestProperty("Accept-Encoding", "identity")
-            if (offset > 0 || end < length) {
-                connection.setRequestProperty("Range", if (end == length) "bytes=$offset-" else "bytes=$offset-${end - 1}")
-                etag?.let { connection.setRequestProperty("If-Range", it) }
+        var current = endpoint
+        val visited = mutableSetOf(current.toExternalForm())
+        for (hop in 0..5) {
+            val connection = connect(current)
+            try {
+                connection.instanceFollowRedirects = false
+                userAgent?.let { connection.setRequestProperty("User-Agent", it) }
+                connection.connectTimeout = 10000
+                connection.readTimeout = 10000
+                connection.setRequestProperty("Accept-Encoding", "identity")
+                if (offset > 0 || end < length) {
+                    connection.setRequestProperty("Range", if (end == length) "bytes=$offset-" else "bytes=$offset-${end - 1}")
+                    etag?.let { connection.setRequestProperty("If-Range", it) }
+                }
+                val status = connection.responseCode
+                if (status in setOf(301, 302, 303, 307, 308)) {
+                    val location = connection.getHeaderField("Location")
+                    val next = runCatching {
+                        val base = current.toURI()
+                        require(base.isAudioServer() && etag == null && !location.isNullOrBlank())
+                        base.resolve(location).takeIf { it.isAudioServer() }?.toURL()
+                    }.getOrNull() ?: throw AudioProblem("Аудиосервер · недопустимое перенаправление HTTP $status")
+                    if (hop == 5 || !visited.add(next.toExternalForm()))
+                        throw AudioProblem("Аудиосервер · повторное перенаправление HTTP $status")
+                    connection.disconnect()
+                    current = next
+                    continue
+                }
+                if (status !in setOf(200, 206)) throw httpProblem("Аудиосервер", status, connection.getHeaderField("Retry-After"))
+                if (etag == null && !connection.contentType.orEmpty().substringBefore(';').trim().let {
+                        it in setOf("audio/webm", "audio/mp4", "application/octet-stream")
+                    }) throw AudioProblem("Сервер не вернул аудио")
+                val actualEnd = if (status == 200) length else end
+                if ((etag != null && connection.getHeaderField("ETag") != etag) ||
+                    (connection.contentLengthLong >= 0 && connection.contentLengthLong != actualEnd - offset) ||
+                    (status == 200 && offset != 0L) ||
+                    (status == 206 && connection.getHeaderField("Content-Range") != "bytes $offset-${end - 1}/$length")) {
+                    throw IOException("Unconfirmed audio revision or range")
+                }
+                return Response(connection.inputStream, actualEnd, connection).also { endpoint = current }
+            } catch (e: Exception) {
+                connection.disconnect()
+                throw e
             }
-            val status = connection.responseCode
-            if (status !in setOf(200, 206)) throw httpProblem("Аудиосервер", status, connection.getHeaderField("Retry-After"))
-            if (etag == null && !connection.contentType.orEmpty().substringBefore(';').trim().let {
-                    it in setOf("audio/webm", "audio/mp4", "application/octet-stream")
-                }) throw AudioProblem("Сервер не вернул аудио")
-            val actualEnd = if (status == 200) length else end
-            if ((etag != null && connection.getHeaderField("ETag") != etag) ||
-                (connection.contentLengthLong >= 0 && connection.contentLengthLong != actualEnd - offset) ||
-                (status == 200 && offset != 0L) ||
-                (status == 206 && connection.getHeaderField("Content-Range") != "bytes $offset-${end - 1}/$length")) {
-                throw IOException("Unconfirmed audio revision or range")
-            }
-            return Response(connection.inputStream, actualEnd, connection)
-        } catch (e: Exception) {
-            connection.disconnect()
-            throw e
         }
+        throw AudioProblem("Аудиосервер · слишком много перенаправлений")
     }
 }
 

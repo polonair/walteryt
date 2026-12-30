@@ -80,8 +80,7 @@ internal object PublicAudio {
             val mime = f.optString("mimeType").substringBefore(';').trim()
             if (mime !in setOf("audio/mp4", "audio/webm")) return@mapNotNull null
             val uri = runCatching { URI(f.optString("url")) }.getOrNull() ?: return@mapNotNull null
-            if (uri.scheme != "https" || uri.host?.endsWith(".googlevideo.com") != true ||
-                uri.userInfo != null || uri.port !in setOf(-1, 443)) return@mapNotNull null
+            if (!uri.isAudioServer()) return@mapNotNull null
             val length = if (f.has("contentLength")) f.optLong("contentLength", -1) else
                 uri.rawQuery?.split('&')?.singleOrNull { it.startsWith("clen=") }
                     ?.substringAfter('=')?.toLongOrNull() ?: -1L

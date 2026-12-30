@@ -83,4 +83,68 @@ class TransfersTest {
             dir.deleteRecursively()
         }
     }
+
+    private class Reply(endpoint: URL, val code: Int, val location: String? = null) :
+        java.net.HttpURLConnection(endpoint) {
+        var closed = false
+        override fun connect() {}
+        override fun disconnect() { closed = true }
+        override fun usingProxy() = false
+        override fun getResponseCode() = code
+        override fun getHeaderField(name: String?) = when (name) {
+            "Location" -> location
+            "Content-Range" -> if (getRequestProperty("Range") == "bytes=0-4194303")
+                "bytes 0-4194303/9881114" else "bytes 4194304-8388607/9881114"
+            else -> null
+        }
+        override fun getContentType() = "audio/mp4"
+        override fun getContentLengthLong() = 4194304L
+        override fun getInputStream() = byteArrayOf(1).inputStream()
+    }
+
+    private fun mediaSource() = AudioSource(URL("https://a.googlevideo.com/audio"),
+        9881114L, null, "139:123", true, PlayerProfile.VISION.agent)
+
+    @Test fun followsCdnChainAndReusesFinalEndpointForNextRange() {
+        for (code in listOf(301, 302, 303, 307, 308)) {
+            val source = mediaSource()
+            val replies = mutableListOf<Reply>()
+            val connect: (URL) -> Reply = { url ->
+                when (replies.size) {
+                    0 -> Reply(url, 302, "https://b.googlevideo.com/first")
+                    1 -> Reply(url, code, "/second?part=1")
+                    else -> Reply(url, 206)
+                }.also { replies.add(it) }
+            }
+            source.open(0, connect).use { assertEquals(4194304L, it.endExclusive) }
+            source.open(4194304, connect).close()
+            assertEquals(4, replies.size)
+            replies.forEachIndexed { index, reply ->
+                assertTrue(reply.closed)
+                assertFalse(reply.instanceFollowRedirects)
+                assertEquals(if (index < 3) "bytes=0-4194303" else "bytes=4194304-8388607",
+                    reply.getRequestProperty("Range"))
+                assertEquals(PlayerProfile.VISION.agent, reply.getRequestProperty("User-Agent"))
+                assertNull(reply.getRequestProperty("Authorization"))
+                if (index >= 2) assertEquals("https://b.googlevideo.com/second?part=1", reply.url.toString())
+            }
+        }
+    }
+
+    @Test fun rejectsUnsafeMissingOrLoopingRedirects() {
+        for (location in listOf(null, "/audio", "http://b.googlevideo.com/",
+                "https://a.googlevideo.com.example.org/", "https://user@b.googlevideo.com/",
+                "https://b.googlevideo.com:8443/", "https://127.0.0.1/")) {
+            var calls = 0
+            assertThrows(AudioProblem::class.java) {
+                mediaSource().open(0) { calls++; Reply(it, 302, location) }
+            }
+            assertEquals(1, calls)
+        }
+        var hops = 0
+        assertThrows(AudioProblem::class.java) {
+            mediaSource().open(0) { Reply(it, 302, "/step${++hops}") }
+        }
+        assertEquals(6, hops)
+    }
 }
