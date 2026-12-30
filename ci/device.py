@@ -45,6 +45,43 @@ def click(text):
     return find(text, True)
 
 launch()
+if mode == "media":
+    click("Открыть очередь")
+    click("Слушать")
+    time.sleep(3)
+    shell("input", "keyevent", "KEYCODE_HOME")
+    shell("cmd", "statusbar", "expand-settings")
+    time.sleep(2)
+
+    def capture(name):
+        with open("media-" + name + ".png", "wb") as file:
+            sp.run(["adb", "exec-out", "screencap", "-p"], stdout=file, check=True)
+
+    def playback_state(state):
+        for _ in range(15):
+            dump = shell("dumpsys", "media_session")
+            if pkg in dump and re.search(r"state=PlaybackState \{state=(?:\w+\()?"+str(state)+r"\b", dump):
+                return
+            time.sleep(.5)
+        raise RuntimeError(dump[-4000:])
+
+    capture("shade")
+    notice = shell("dumpsys", "notification", "--noredact")
+    with open("media-notification.txt", "w") as file:
+        file.write(notice)
+    with open("media-session.txt", "w") as file:
+        file.write(shell("dumpsys", "media_session"))
+    assert any(pkg in record and "android.mediaSession" in record and "Сигнал маяка" in record
+               for record in notice.split("NotificationRecord(")), "Missing session notification"
+    playback_state(3)
+    shell("input", "keyevent", "KEYCODE_MEDIA_PAUSE")
+    time.sleep(1)
+    capture("paused")
+    playback_state(2)
+    shell("input", "keyevent", "KEYCODE_MEDIA_PLAY")
+    playback_state(3)
+    print("System session notification, pause and resume verified")
+    sys.exit(0)
 find("Версия 0.1.0 · Сборка 1")
 first = find("Первый запуск: .*")
 shell("am", "force-stop", pkg)

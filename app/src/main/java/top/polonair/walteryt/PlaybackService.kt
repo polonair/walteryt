@@ -20,6 +20,10 @@ class PlaybackService : MediaSessionService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var db: Library
     private lateinit var session: MediaSession
+    private val artwork by lazy { SessionArtwork(applicationContext) }
+
+    private fun metadata(item: Episode) = MediaMetadata.Builder()
+        .setTitle(item.title).setArtist(item.channel).setArtworkUri(artwork.uri(item)).build()
     private lateinit var engine: ExoPlayer
     private val prefs by lazy { getSharedPreferences("queue", MODE_PRIVATE) }
     private var user = ""
@@ -52,7 +56,7 @@ class PlaybackService : MediaSessionService() {
         scope.launch { db.queue().update(snapshot) }
         pausedAt = null
         val media = MediaItem.Builder().setMediaId(item.videoId).setUri(android.net.Uri.fromFile(file))
-            .setMediaMetadata(MediaMetadata.Builder().setTitle(item.title).setArtist(item.channel).build()).build()
+            .setMediaMetadata(metadata(item)).build()
         val source = androidx.media3.exoplayer.source.ProgressiveMediaSource.Factory(
             androidx.media3.datasource.DataSource.Factory { GrowingAudio(file, length) }
         ).createMediaSource(media)
@@ -64,6 +68,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun downloaded(item: Episode, uri: String, start: Boolean) {
+        if (!BuildConfig.DEBUG && current?.videoId != item.videoId) artwork.loadBitmap(artwork.uri(item))
         rows = rows.map { if (it.videoId == item.videoId) it.copy(audioUri = uri) else it }
         val updated = rows.singleOrNull { it.videoId == item.videoId } ?: return
         scope.launch { db.queue().update(listOf(updated)) }
@@ -107,7 +112,11 @@ class PlaybackService : MediaSessionService() {
         val open = PendingIntent.getActivity(this, 0,
             Intent(this, QueueActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE)
-        session = MediaSession.Builder(this, Controls(engine)).setSessionActivity(open).build()
+        session = MediaSession.Builder(this, Controls(engine))
+            .setBitmapLoader(androidx.media3.session.CacheBitmapLoader(artwork))
+            .setSessionActivity(open).build()
+        // QueueActivity binds locally, so no MediaController invokes onGetSession for us.
+        addSession(session)
         engine.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_ENDED && current != null) {
@@ -160,7 +169,7 @@ class PlaybackService : MediaSessionService() {
     private fun load(item: Episode, start: Boolean) {
         pausedAt = null
         val media = MediaItem.Builder().setMediaId(item.videoId).setUri(requireNotNull(item.audioUri))
-            .setMediaMetadata(MediaMetadata.Builder().setTitle(item.title).setArtist(item.channel).build()).build()
+            .setMediaMetadata(metadata(item)).build()
         engine.setMediaItem(media, item.positionMs)
         engine.setPlaybackSpeed(options.speedTenths / 10f)
         engine.prepare()
@@ -301,7 +310,9 @@ class PlaybackService : MediaSessionService() {
     override fun onDestroy() {
         downloads.close()
         scope.cancel()
+        removeSession(session)
         session.release()
+        artwork.close()
         engine.release()
         db.close()
         super.onDestroy()
