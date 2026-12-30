@@ -17,10 +17,10 @@ internal fun retryAfter(header: String?, now: Long): Long {
     }.getOrDefault(0).takeIf { it > now } ?: 0
 }
 
-internal fun nextAutomaticStart(now: Long) = now + MINUTE
+internal fun nextAutomaticStart(finishedAt: Long) = finishedAt + MINUTE
 
-internal fun migrateAutomaticStart(saved: Long, now: Long, logins: Int) =
-    if (logins > 0) saved else minOf(saved, nextAutomaticStart(now))
+internal fun migrateAutomaticStart(saved: Long, now: Long) =
+    minOf(saved, nextAutomaticStart(now))
 
 enum class Refusal { ITEM, LOGIN, LIMIT, SERVER }
 
@@ -35,24 +35,19 @@ internal fun httpProblem(site: String, code: Int, header: String?, now: Long = S
     return AudioProblem("$site · HTTP $code", kind, until)
 }
 
-internal data class Pause(val item: Long, val global: Long, val logins: Int)
+internal data class Pause(val item: Long, val global: Long, val automatic: Long)
 
-internal fun refusalPause(problem: AudioProblem, now: Long, previousLogins: Int): Pause {
-    val logins = if (problem.kind == Refusal.LOGIN) previousLogins + 1 else 0
+internal fun refusalPause(problem: AudioProblem, now: Long): Pause {
     val global = when {
         problem.kind == Refusal.LIMIT -> now + HOUR
         problem.kind == Refusal.SERVER -> now + 5 * MINUTE
         else -> 0L
     }
-    return Pause(now + 30 * MINUTE, maxOf(global, problem.until), logins.coerceAtMost(7))
+    return Pause(now + 30 * MINUTE, maxOf(global, problem.until), nextAutomaticStart(now))
 }
 
 internal fun deadline(global: Long, item: Long, automatic: Long, manual: Boolean) =
     maxOf(global, item, if (manual) 0L else automatic)
-
-// Only the rejected episode waits 30 minutes. Slow down successive player refusals.
-internal fun nextLoginAttempt(now: Long, consecutive: Int): Long =
-    now + minOf(5 * MINUTE, 5000L shl (consecutive - 1).coerceIn(0, 6))
 
 internal fun legacyLoginPause(reason: String) =
     reason.endsWith("YouTube требует проверки пользователя") ||

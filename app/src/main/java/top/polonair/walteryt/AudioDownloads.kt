@@ -75,15 +75,12 @@ class AudioDownloads(
         if (BuildConfig.DEBUG) return
         val now = System.currentTimeMillis()
         val problem = error as? AudioProblem ?: AudioProblem("Ошибка загрузки")
-        val pause = refusalPause(problem, now, limits.getInt("logins", 0))
-        val edit = limits.edit().putLong(itemKey(item), pause.item)
+        val pause = refusalPause(problem, now)
+        limits.edit().putLong(itemKey(item), pause.item)
             .putLong("global", maxOf(pause.global, limits.getLong("global", 0)))
-            .putInt("logins", pause.logins).putString("reason", status)
-        if (problem.kind == Refusal.LOGIN) {
-            edit.putLong("auto", nextLoginAttempt(now, pause.logins))
-                .putString("reason", "Пропущен выпуск «${item.title.take(32)}» · ${problem.explanation}")
-        }
-        edit.apply()
+            .putLong("auto", pause.automatic)
+            .putString("reason", "Отложен выпуск «${item.title.take(32)}» · $status")
+            .apply()
     }
     private var policy = NetworkMode.WIFI
     private var lastNetwork: Network? = null
@@ -123,10 +120,9 @@ class AudioDownloads(
             }
             edit.apply()
         }
-        if (!BuildConfig.DEBUG && !limits.getBoolean("fixedMinute", false)) {
-            val next = migrateAutomaticStart(limits.getLong("auto", 0), System.currentTimeMillis(),
-                limits.getInt("logins", 0))
-            limits.edit().putLong("auto", next).putBoolean("fixedMinute", true).apply()
+        if (!BuildConfig.DEBUG && !limits.getBoolean("minuteAfterFinish", false)) {
+            val next = migrateAutomaticStart(limits.getLong("auto", 0), System.currentTimeMillis())
+            limits.edit().remove("logins").putLong("auto", next).putBoolean("minuteAfterFinish", true).apply()
         }
         manager.registerDefaultNetworkCallback(listener)
         if (!BuildConfig.DEBUG) context.session.registerOnSharedPreferenceChangeListener(sessionListener)
@@ -231,8 +227,7 @@ class AudioDownloads(
             return
         }
         wakeup?.cancel()
-        if (!BuildConfig.DEBUG) limits.edit().putLong("auto", nextAutomaticStart(now))
-            .putLong("global", now + 5000L).apply()
+        if (!BuildConfig.DEBUG) limits.edit().putLong("global", now + 5000L).apply()
         val directory = File(context.filesDir, "audio/" + Uri.encode(wanted.accountId))
         val target = File(directory, Uri.encode(wanted.videoId) + ".audio")
         running = scope.launch {
@@ -278,7 +273,9 @@ class AudioDownloads(
                     manual = null
                     consent = false
                 }
-                if (!BuildConfig.DEBUG) limits.edit().remove(itemKey(wanted)).remove("logins").remove("reason").apply()
+                if (!BuildConfig.DEBUG) limits.edit()
+                    .putLong("auto", nextAutomaticStart(System.currentTimeMillis()))
+                    .remove(itemKey(wanted)).remove("reason").apply()
                 active = null
                 status = ""
                 ready(wanted, Uri.fromFile(target).toString(), requested && !started)
@@ -287,7 +284,7 @@ class AudioDownloads(
                 ensureActive()
                 if (!BuildConfig.DEBUG) PublicAudio.resolver.invalidate(wanted)
                 val issue = networkIssue(e)
-                status = if (issue != null) "$site · ${issue.label}. Нажмите выпуск для повтора."
+                status = if (issue != null) "$site · ${issue.label}"
                     else (e as? AudioProblem)?.explanation ?: "Ошибка загрузки · ${e.javaClass.simpleName}"
                 if (e is SignedPlayerFailure && allowed(wanted) && context.session.getBoolean("playerAuth", false)) {
                     val pause = e.denial.pauseAutomatic
@@ -296,7 +293,7 @@ class AudioDownloads(
                 }
                 active = null
                 clearProgress()
-                if (issue != null || BuildConfig.DEBUG) networkBlocked = true else record(wanted, e)
+                if (BuildConfig.DEBUG || issue?.retry == false) networkBlocked = true else record(wanted, e)
                 if (started) failed(wanted)
                 if (manual?.videoId == wanted.videoId) {
                     manual = null
