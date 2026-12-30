@@ -10,6 +10,26 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TransfersTest {
+    @Test fun slowTransfersShrinkAndFastTransfersGrowWithinBounds() {
+        val plan = RangePlan()
+        assertEquals(524288L, plan.size)
+        assertFalse(plan.slow(1024, 3999))
+        assertTrue(plan.slow(32000, 4000))
+        repeat(8) { plan.complete(32000, 4000) }
+        assertEquals(65536L, plan.size)
+        repeat(10) { plan.complete(plan.size, 500) }
+        assertEquals(4194304L, plan.size)
+    }
+
+    @Test fun shortTracksAndFinalChunksHaveExplicitBounds() {
+        val source = mediaSource().copy(length = 300000)
+        for ((start, expected) in listOf(0L to "bytes=0-149999", 150000L to "bytes=150000-299999")) {
+            val reply = Reply(source.url, 403)
+            assertThrows(AudioProblem::class.java) { source.open(start) { reply } }
+            assertEquals(expected, reply.getRequestProperty("Range"))
+        }
+    }
+
     @Test fun oneTimeConsentDoesNotChangePolicy() {
         val wifi = NetworkMode.WIFI
         assertEquals(Permission.ASK, wifi.permission(Connection.MOBILE, true, false))
@@ -75,7 +95,7 @@ class TransfersTest {
             offsets.clear()
             val media = src.copy(etag = null, revision = "140:123", userAgent = PlayerProfile.TV.agent)
             val actual = resumed.download(media, dir.resolve("ranged"))
-            assertEquals(listOf(0, 4 * 1024 * 1024), offsets.toList())
+            assertEquals(listOf(0, 524288, 1572864, 3670016), offsets.toList())
             assertArrayEquals(data, actual.readBytes())
         } finally {
             server.close()
@@ -116,8 +136,8 @@ class TransfersTest {
                     else -> Reply(url, 206)
                 }.also { replies.add(it) }
             }
-            source.open(0, connect).use { assertEquals(4194304L, it.endExclusive) }
-            source.open(4194304, connect).close()
+            source.open(0, 4194304, connect).use { assertEquals(4194304L, it.endExclusive) }
+            source.open(4194304, 4194304, connect).close()
             assertEquals(4, replies.size)
             replies.forEachIndexed { index, reply ->
                 assertTrue(reply.closed)

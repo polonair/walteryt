@@ -22,8 +22,8 @@ class AudioDownloads(
     private val notices = requireNotNull(context.getSystemService(NotificationManager::class.java))
     private var percent = -1
 
-    private fun progress(item: Episode, value: Int) {
-        status = "Загрузка $value% · ${item.title}"
+    private fun progress(item: Episode, value: Int, speed: Long) {
+        status = "Загрузка $value% · $speed КиБ/с · ${item.title}"
         if (value == percent || !notices.areNotificationsEnabled()) return
         percent = value
         notices.createNotificationChannel(NotificationChannel("downloads", "Загрузка аудио", NotificationManager.IMPORTANCE_LOW))
@@ -248,12 +248,23 @@ class AudioDownloads(
                     context.session.edit().remove("playerError").remove("playerPaused").apply()
                 site = "Аудио · ${source.url.host}"
                 ensureActive()
+                val began = android.os.SystemClock.elapsedRealtime()
+                var firstOffset = -1L
+                var lastUpdate = 0L
+                var reachedPlayback = false
                 transfers.download(source, target, { validate(it, wanted) }, { issue, wait ->
                     withContext(Dispatchers.Main.immediate) { retry(issue, wait) }
                 }) { offset ->
+                    val time = android.os.SystemClock.elapsedRealtime()
+                    if (firstOffset < 0) firstOffset = offset
+                    val threshold = !reachedPlayback && offset >= 65536
+                    if (!threshold && time - lastUpdate < 500 && offset < source.length) return@download
+                    if (threshold) reachedPlayback = true
+                    lastUpdate = time
+                    val speed = (offset - firstOffset) * 1000 / (time - began).coerceAtLeast(1) / 1024
                     scope.launch {
                         if (active == wanted && running?.isActive == true)
-                            progress(wanted, (offset * 20 / source.length).toInt() * 5)
+                            progress(wanted, (offset * 100 / source.length).toInt(), speed)
                     }
                     if (offset >= 65536) {
                         scope.launch(Dispatchers.Main.immediate) {
