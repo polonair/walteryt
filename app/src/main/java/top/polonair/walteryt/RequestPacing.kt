@@ -17,12 +17,10 @@ internal fun retryAfter(header: String?, now: Long): Long {
     }.getOrDefault(0).takeIf { it > now } ?: 0
 }
 
-internal fun autoInterval(rows: List<Episode>, now: Long, pending: Int): Long {
-    val dates = rows.map { it.publishedMs }.filter { it > 0 && it in (now - 168 * HOUR)..now }
-    val spacing = if (dates.isEmpty()) 24 * HOUR / pending.coerceAtLeast(1)
-        else (now - dates.min()) / dates.size
-    return maxOf(5 * MINUTE, spacing / 2)
-}
+internal fun nextAutomaticStart(now: Long) = now + MINUTE
+
+internal fun migrateAutomaticStart(saved: Long, now: Long, logins: Int) =
+    if (logins > 0) saved else minOf(saved, nextAutomaticStart(now))
 
 enum class Refusal { ITEM, LOGIN, LIMIT, SERVER }
 

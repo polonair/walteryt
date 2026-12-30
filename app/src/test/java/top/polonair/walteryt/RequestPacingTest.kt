@@ -8,10 +8,14 @@ class RequestPacingTest {
     private val now = 200 * HOUR
     private fun row(age: Long) = Episode("user", "video", "Test", "Test", now - age, 60000)
 
-    @Test fun publicationRateAndMinimum() {
-        assertEquals(5 * MINUTE, autoInterval(listOf(row(1)), now, 1))
-        assertEquals(HOUR, autoInterval(listOf(row(4 * HOUR), row(HOUR), row(169 * HOUR)), now, 1))
-        assertEquals(6 * HOUR, autoInterval(emptyList(), now, 2))
+    @Test fun automaticStartsUseOneMinuteAndPreserveRefusals() {
+        val next = nextAutomaticStart(now)
+        assertEquals(now + 60000L, next)
+        assertEquals(next, migrateAutomaticStart(now + 10 * MINUTE, now, 0))
+        assertEquals(now + 5000L, migrateAutomaticStart(now + 5000L, now, 0))
+        assertEquals(0L, migrateAutomaticStart(0L, now, 0))
+        assertEquals(now + 5 * MINUTE, migrateAutomaticStart(now + 5 * MINUTE, now, 7))
+        assertEquals(now + HOUR, deadline(now + HOUR, 0, next, false))
     }
 
     private fun login(reason: String): AudioProblem {

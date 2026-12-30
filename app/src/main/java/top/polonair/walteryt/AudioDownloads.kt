@@ -46,7 +46,6 @@ class AudioDownloads(
     private var ordered = emptyList<Episode>()
     private var window = AudioWindow()
     private val limits = context.getSharedPreferences("audio-pacing", Context.MODE_PRIVATE)
-    private var interval = 5 * MINUTE
     private var wakeup: Job? = null
     private var wakeAt = 0L
 
@@ -124,6 +123,11 @@ class AudioDownloads(
             }
             edit.apply()
         }
+        if (!BuildConfig.DEBUG && !limits.getBoolean("fixedMinute", false)) {
+            val next = migrateAutomaticStart(limits.getLong("auto", 0), System.currentTimeMillis(),
+                limits.getInt("logins", 0))
+            limits.edit().putLong("auto", next).putBoolean("fixedMinute", true).apply()
+        }
         manager.registerDefaultNetworkCallback(listener)
         if (!BuildConfig.DEBUG) context.session.registerOnSharedPreferenceChangeListener(sessionListener)
     }
@@ -166,7 +170,6 @@ class AudioDownloads(
     fun update(rows: List<Episode>, network: NetworkMode, budget: AudioWindow) {
         ordered = rows
         window = budget
-        interval = autoInterval(rows, System.currentTimeMillis(), budget.downloads(rows).size)
         policy = network
         schedule()
     }
@@ -228,7 +231,7 @@ class AudioDownloads(
             return
         }
         wakeup?.cancel()
-        if (!BuildConfig.DEBUG) limits.edit().putLong("auto", now + interval)
+        if (!BuildConfig.DEBUG) limits.edit().putLong("auto", nextAutomaticStart(now))
             .putLong("global", now + 5000L).apply()
         val directory = File(context.filesDir, "audio/" + Uri.encode(wanted.accountId))
         val target = File(directory, Uri.encode(wanted.videoId) + ".audio")
