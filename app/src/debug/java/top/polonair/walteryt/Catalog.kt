@@ -27,7 +27,7 @@ internal suspend fun prepareCatalog(db: Library, context: android.content.Contex
 
 // A runner can supply this generated WAV via adb reverse during transfer checks.
 internal fun sourceFor(item: Episode, context: android.content.Context? = null): AudioSource? =
-    if (item.videoId == "episode-4") AudioSource(java.net.URL("http://127.0.0.1:8766/signal.wav"),
+    if (item.videoId in setOf("episode-4", "episode-5")) AudioSource(java.net.URL("http://127.0.0.1:8766/signal.wav"),
         1440044, null, "signal-v1") else null
 
 internal fun canResolve(item: Episode) = sourceFor(item) != null

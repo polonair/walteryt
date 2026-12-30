@@ -16,8 +16,10 @@ class AudioDownloads(
     private val scope: CoroutineScope,
     private val partial: (Episode, File, Long) -> Unit,
     private val ready: (Episode, String, Boolean) -> Unit,
+    private val idle: ((Long?) -> Unit)? = null,
     private val failed: (Episode) -> Unit
 ) {
+    private var closed = false
     private val manager = requireNotNull(context.getSystemService(ConnectivityManager::class.java))
     private val notices = requireNotNull(context.getSystemService(NotificationManager::class.java))
     private var percent = -1
@@ -52,7 +54,7 @@ class AudioDownloads(
     private fun itemKey(item: Episode) = "item.${item.accountId}.${item.videoId}"
 
     private fun earliest(item: Episode, manual: Boolean): Long {
-        if (BuildConfig.DEBUG) return 0
+        if (BuildConfig.DEBUG && idle == null) return 0
         return deadline(limits.getLong("global", 0), limits.getLong(itemKey(item), 0),
             limits.getLong("auto", 0), manual)
     }
@@ -72,7 +74,7 @@ class AudioDownloads(
     }
 
     private fun record(item: Episode, error: Exception) {
-        if (BuildConfig.DEBUG) return
+        if (BuildConfig.DEBUG && idle == null) return
         val now = System.currentTimeMillis()
         val problem = error as? AudioProblem ?: AudioProblem("Ошибка загрузки")
         val pause = refusalPause(problem, now)
@@ -103,6 +105,11 @@ class AudioDownloads(
 
     private val sessionListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key in setOf("expired", "channel", "session", "playerAuth")) {
+            if (idle != null) {
+                close()
+                idle.invoke(null)
+                return@OnSharedPreferenceChangeListener
+            }
             running?.cancel()
             active = null
             clearProgress()
@@ -129,6 +136,8 @@ class AudioDownloads(
     }
 
     fun close() {
+        if (closed) return
+        closed = true
         manager.unregisterNetworkCallback(listener)
         context.session.unregisterOnSharedPreferenceChangeListener(sessionListener)
         wakeup?.cancel()
@@ -189,6 +198,7 @@ class AudioDownloads(
         (!context.session.getBoolean("expired", false) && context.session.getString("channel", null) == item.accountId)
 
     private fun schedule() {
+        if (closed || !scope.isActive) return
         val network = connection()
         val now = System.currentTimeMillis()
         val selected = manual?.takeIf { allowed(it) && policy.permission(network, true, consent) == Permission.ALLOWED }
@@ -200,7 +210,7 @@ class AudioDownloads(
             paused -> emptyList()
             policy.permission(network, false, false) == Permission.ALLOWED ->
                 window.downloads(ordered) { item ->
-                    !BuildConfig.DEBUG && limits.getLong(itemKey(item), 0) > now
+                    (!BuildConfig.DEBUG || idle != null) && limits.getLong(itemKey(item), 0) > now
                 }.filter { allowed(it) && canResolve(it) }
             else -> emptyList()
         }
@@ -214,6 +224,10 @@ class AudioDownloads(
         active = wanted
         if (wanted == null) {
             val next = candidates.minOfOrNull { earliest(it, selected != null) }
+            if (idle != null) {
+                idle.invoke(next)
+                return
+            }
             if (next != null) {
                 val reason = limits.getString("reason", "").orEmpty()
                 val action = if (candidates.any { limits.getLong(itemKey(it), 0) <= now })
@@ -227,7 +241,7 @@ class AudioDownloads(
             return
         }
         wakeup?.cancel()
-        if (!BuildConfig.DEBUG) limits.edit().putLong("global", now + 5000L).apply()
+        if (!BuildConfig.DEBUG || idle != null) limits.edit().putLong("global", now + 5000L).apply()
         val directory = File(context.filesDir, "audio/" + Uri.encode(wanted.accountId))
         val target = File(directory, Uri.encode(wanted.videoId) + ".audio")
         running = scope.launch {
@@ -263,7 +277,7 @@ class AudioDownloads(
                     lastUpdate = time
                     val speed = (offset - firstOffset) * 1000 / (time - began).coerceAtLeast(1) / 1024
                     scope.launch {
-                        if (active == wanted && running?.isActive == true)
+                        if (!closed && active == wanted && running?.isActive == true)
                             progress(wanted, (offset * 100 / source.length).toInt(), speed)
                     }
                     if (offset >= 65536) {
@@ -284,7 +298,7 @@ class AudioDownloads(
                     manual = null
                     consent = false
                 }
-                if (!BuildConfig.DEBUG) limits.edit()
+                if (!BuildConfig.DEBUG || idle != null) limits.edit()
                     .putLong("auto", nextAutomaticStart(System.currentTimeMillis()))
                     .remove(itemKey(wanted)).remove("reason").apply()
                 active = null
@@ -304,7 +318,7 @@ class AudioDownloads(
                 }
                 active = null
                 clearProgress()
-                if (BuildConfig.DEBUG || issue?.retry == false) networkBlocked = true else record(wanted, e)
+                if ((BuildConfig.DEBUG && idle == null) || issue?.retry == false) networkBlocked = true else record(wanted, e)
                 if (started) failed(wanted)
                 if (manual?.videoId == wanted.videoId) {
                     manual = null

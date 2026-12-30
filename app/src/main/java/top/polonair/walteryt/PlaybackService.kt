@@ -71,7 +71,7 @@ class PlaybackService : MediaSessionService() {
         if (!BuildConfig.DEBUG && current?.videoId != item.videoId) artwork.loadBitmap(artwork.uri(item))
         rows = rows.map { if (it.videoId == item.videoId) it.copy(audioUri = uri) else it }
         val updated = rows.singleOrNull { it.videoId == item.videoId } ?: return
-        scope.launch { db.queue().update(listOf(updated)) }
+        scope.launch { db.queue().setAudio(updated.accountId, updated.videoId, uri) }
         if (start || (updated.section == Section.CURRENT && engine.currentMediaItem == null)) select(updated.videoId)
         replan()
         changed?.invoke()
@@ -95,6 +95,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
+        RefillCoordinator.attach(this)
         db = Room.databaseBuilder(applicationContext, Library::class.java, "library.db").build()
         downloads = AudioDownloads(this, scope, ::startPartial, ::downloaded) { item ->
             if (current?.videoId == item.videoId) {
@@ -222,6 +223,7 @@ class PlaybackService : MediaSessionService() {
         refreshJob?.cancel()
         refreshJob = scope.launch {
             val fresh = db.queue().read(user)
+            if (fresh == rows) replan()
             if (fresh != rows) {
                 rows = fresh
                 replan()
@@ -317,6 +319,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         downloads.close()
+        RefillCoordinator.detach(this)
         scope.cancel()
         removeSession(session)
         session.release()

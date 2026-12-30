@@ -22,14 +22,29 @@ data class AudioWindow(val aheadHours: Int = 3, val historyHours: Int = 3) {
         }
     }
 
-    // Input is the displayed order for one account. Already cached tail items stay on disk.
+    private fun contribution(item: Episode) =
+        if (item.section == Section.CURRENT) item.remainingMs else item.durationMs
+
+    fun deficit(rows: List<Episode>): Long {
+        val cached = rows.filter { it.section != Section.HISTORY && it.audioUri != null }
+            .sumOf(::contribution)
+        return (aheadHours * 3_600_000L - cached).coerceAtLeast(0)
+    }
+
+    // Sorting only ranks missing files. A cached tail still counts toward the reserve.
     fun downloads(rows: List<Episode>, postponed: (Episode) -> Boolean = { false }): List<Episode> {
-        val eligible = rows.filter { it.section != Section.HISTORY && it.availability == Availability.AVAILABLE }
-        val (deferred, ready) = eligible.partition { it.audioUri == null && postponed(it) }
-        // Keep deferred entries as wake-up candidates only while there is space in the window.
-        val selected = prefix(ready, aheadHours, Episode::remainingMs)
-        val missing = selected.filter { it.audioUri == null }
-        return if (selected.sumOf { it.remainingMs } < aheadHours * 3_600_000L) missing + deferred else missing
+        var remaining = deficit(rows)
+        if (remaining == 0L) return emptyList()
+        val (deferred, ready) = rows.filter {
+            it.section != Section.HISTORY && it.availability == Availability.AVAILABLE && it.audioUri == null
+        }.partition(postponed)
+        val missing = ready.takeWhile {
+            if (remaining <= 0) false else {
+                remaining -= contribution(it)
+                true
+            }
+        }
+        return if (remaining > 0) missing + deferred else missing
     }
 
     fun expiredHistory(rows: List<Episode>): List<Episode> {

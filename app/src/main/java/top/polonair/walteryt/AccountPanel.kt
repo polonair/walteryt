@@ -28,6 +28,7 @@ class AccountPanel(private val activity: Activity, private val column: LinearLay
                 .remove("expired").remove("status").apply()
         }
         WorkManager.getInstance(activity).cancelUniqueWork("subscriptions")
+        WorkManager.getInstance(activity).cancelAllWorkByTag(REFILL_TAG)
         activity.stopService(Intent(activity, PlaybackService::class.java))
         render()
     }.apply { text = "Выйти из YouTube" }
@@ -100,6 +101,7 @@ class AccountPanel(private val activity: Activity, private val column: LinearLay
 
     private fun connected() {
         val email = prefs.getString("pending", null) ?: return
+        WorkManager.getInstance(activity).cancelAllWorkByTag(REFILL_TAG)
         val edit = prefs.edit().remove("playerError").remove("playerPaused").remove("pending").putString("email", email)
             .putString("session", UUID.randomUUID().toString()).putBoolean("expired", false)
             .putString("status", "Ожидаем фоновую синхронизацию")

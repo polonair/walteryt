@@ -72,6 +72,9 @@ interface QueueDao {
     @Update
     suspend fun update(rows: List<Episode>)
 
+    @Query("UPDATE Episode SET audioUri = :uri WHERE accountId = :account AND videoId = :video")
+    suspend fun setAudio(account: String, video: String, uri: String?)
+
     @Query("UPDATE Episode SET positionMs = :position WHERE accountId = :account AND videoId = :video")
     suspend fun save(account: String, video: String, position: Long)
 }

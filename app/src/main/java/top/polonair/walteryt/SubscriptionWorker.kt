@@ -31,9 +31,16 @@ fun Context.scheduleSync(immediate: Boolean) {
 }
 
 class SubscriptionWorker(private val app: Context, params: WorkerParameters) : CoroutineWorker(app, params) {
-    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+    override suspend fun doWork(): Result {
+        val key = inputData.getString("session") ?: return Result.success()
+        val result = sync(key)
+        currentCoroutineContext().ensureActive()
+        if (!isStopped) withContext(Dispatchers.IO) { app.requestRefill(key)?.result?.get() }
+        return result
+    }
+
+    private suspend fun sync(key: String): Result = withContext(Dispatchers.IO) {
         val prefs = app.session
-        val key = inputData.getString("session") ?: return@withContext Result.success()
         fun checkSession() {
             if (isStopped || key != prefs.getString("session", null)) throw CancellationException()
         }

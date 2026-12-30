@@ -17,7 +17,7 @@ jobs:
       - name: Check player and download logic
         if: env.QUICK == 'true'
         run: |
-          ./gradlew :app:testDebugUnitTest --tests '*.Player*Test' --tests '*.PublicAudioTest' --tests '*.RequestPacingTest' --tests '*.TransfersTest'
+          ./gradlew :app:testDebugUnitTest --tests '*.AudioPolicyTest' --tests '*.CatalogSyncTest' --tests '*.Player*Test' --tests '*.PublicAudioTest' --tests '*.RequestPacingTest' --tests '*.TransfersTest'
           cat app/build/test-results/testDebugUnitTest/*.xml
       - if: env.QUICK != 'true'
         run: |

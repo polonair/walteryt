@@ -54,4 +54,26 @@ class AudioPolicyTest {
             assertEquals(setOf(rows[3], rows[4]), kept.takeLast(2).toSet())
         } finally { dir.deleteRecursively() }
     }
+
+    @Test fun cachedTailCoversNewShortUntilPlaybackConsumesTime() {
+        val window = AudioWindow(1)
+        val short = episode(0).copy(durationMs = 15000)
+        val cached = (1..3).map { episode(it).copy(durationMs = hour / 3, audioUri = "file-$it") }
+        val rows = cached + short
+        for (order in Order.entries) assertTrue(window.downloads(rows.ordered(order)).isEmpty())
+        val playing = cached.first().copy(section = Section.CURRENT, positionMs = 300000)
+        val played = listOf(playing, short) + cached.drop(1)
+        assertEquals(300000L, window.deficit(played))
+        assertEquals(listOf(short), window.downloads(played))
+    }
+
+    @Test fun onlyCurrentUsesRemainingTimeAndHistoryNeverCounts() {
+        val window = AudioWindow(1)
+        val ready = episode(1).copy(positionMs = hour - 1, audioUri = "file")
+        val missing = episode(2)
+        assertEquals(0L, window.deficit(listOf(ready, missing)))
+        assertEquals(hour, window.deficit(listOf(ready.toHistory(1, false), missing)))
+        assertEquals(0L, window.deficit(listOf(ready.copy(availability = Availability.REMOVED))))
+        assertEquals(hour, window.deficit(listOf(missing.copy(section = Section.CURRENT))))
+    }
 }
