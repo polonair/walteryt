@@ -11,6 +11,9 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(404)
             return
         start = int(self.headers.get("Range", "bytes=0-")[6:-1])
+        if Path("refill-offsets").exists():
+            with open("refill-offsets", "a") as out:
+                print(start, file=out)
         self.send_response(206 if start else 200)
         self.send_header("Content-Length", str(len(audio) - start))
         self.send_header("Content-Type", "application/octet-stream")

@@ -21,7 +21,14 @@ class RefillFixture : Activity() {
             val account = "offline-fixture"
             val key = "refill-fixture"
             db.queue().add((4..5).map { Episode(account, "episode-$it", "Test $it", "Radio", it.toLong(), 90000) })
+            db.queue().setAudio(account, "episode-4", "file:///missing.audio")
             db.close()
+            withContext(Dispatchers.IO) {
+                val dir = File(filesDir, "audio/$account").apply { mkdirs() }
+                val bytes = assets.open("signal.wav").use { it.readBytes() }
+                File(dir, "episode-4.audio.part").writeBytes(bytes.copyOf(32768))
+                File(dir, "episode-4.audio.revision").writeText("signal-v1:${bytes.size}")
+            }
             session.edit().putString("session", key).putString("channel", account)
                 .putLong("catalogAfter", System.currentTimeMillis() + HOUR).apply()
             val task = OneTimeWorkRequestBuilder<SubscriptionWorker>()

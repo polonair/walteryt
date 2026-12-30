@@ -137,7 +137,7 @@ class PlaybackService : MediaSessionService() {
             val account: Account? = prepareCatalog(db, this@PlaybackService)
             if (account != null) {
                 user = account.id
-                rows = db.queue().read(user)
+                rows = db.readReserve(this@PlaybackService, user)
                 order = Order.entries.firstOrNull { it.name == prefs.getString(user, null) } ?: Order.SHORTEST
                 val speed = prefs.getInt("speed", prefs.getInt("$user.speed", 10))
                 if (!prefs.contains("speed")) prefs.edit().putInt("speed", speed).apply()
@@ -223,12 +223,10 @@ class PlaybackService : MediaSessionService() {
         refreshJob?.cancel()
         refreshJob = scope.launch {
             val fresh = db.queue().read(user)
-            if (fresh == rows) replan()
-            if (fresh != rows) {
-                rows = fresh
-                replan()
-                changed?.invoke()
-            }
+            val modified = fresh != rows
+            rows = fresh
+            replan()
+            if (modified) changed?.invoke()
         }
     }
 

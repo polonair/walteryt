@@ -1,12 +1,33 @@
 package top.polonair.walteryt
 
 import android.content.Context
+import android.net.Uri
 import androidx.room.Room
+import androidx.room.withTransaction
+import java.io.File
 import androidx.work.*
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+
+// Transfers atomically renames a validated .part file before Room records its URI.
+// Reconcile the small set of final files if the process died between these steps.
+internal suspend fun Library.readReserve(context: Context, account: String): List<Episode> = withTransaction {
+    val directory = File(context.filesDir, "audio/" + Uri.encode(account))
+    val files = directory.listFiles()?.filter { it.name.endsWith(".audio") && it.isFile && it.length() > 0 }
+        ?.associateBy { it.name } ?: emptyMap()
+    val dao = queue()
+    dao.read(account).map { row ->
+        if (row.audioUri != null && !row.audioUri.startsWith("file:")) return@map row
+        val file = files[Uri.encode(row.videoId) + ".audio"]
+        val uri = file?.let { Uri.fromFile(it).toString() }
+        if (uri == row.audioUri) row else {
+            dao.setAudio(account, row.videoId, uri)
+            row.copy(audioUri = uri)
+        }
+    }
+}
 
 internal const val REFILL_TAG = "audio-refill"
 
@@ -42,7 +63,9 @@ internal object RefillCoordinator {
     fun detach(player: PlaybackService) {
         if (service !== player) return
         service = null
-        if (!BuildConfig.DEBUG) player.applicationContext.session.getString("session", null)?.let { player.requestRefill(it) }
+        if (BuildConfig.DEBUG || player.mode == NetworkMode.MANUAL ||
+            player.window.downloads(player.rows.ordered(player.order)).isEmpty()) return
+        player.applicationContext.session.getString("session", null)?.let { player.requestRefill(it) }
     }
 
     fun handledByPlayer(): Boolean {
@@ -70,7 +93,7 @@ class RefillWorker(private val app: Context, params: WorkerParameters) : Corouti
             val db = Room.databaseBuilder(app, Library::class.java, "library.db").build()
             try {
                 val dao = db.queue()
-                val rows = dao.read(account).ordered(order)
+                val rows = db.readReserve(app, account).ordered(order)
                 if (!valid() || RefillCoordinator.handledByPlayer()) return@withLock Result.success()
                 if (window.downloads(rows).isEmpty()) return@withLock Result.success()
                 val outcome = withTimeoutOrNull(8 * MINUTE) { attempt(rows, mode, window) }
