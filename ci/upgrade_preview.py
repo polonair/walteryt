@@ -43,6 +43,7 @@ def time_seconds(stamp):
     return int(minutes) * 60 + int(seconds)
 
 assert "versionCode=18 " in shell("dumpsys", "package", pkg)
+launch()
 find("Версия 0\\.1\\.2-preview\\.18 · Сборка 18")
 click("Открыть очередь")
 find("Сигнал маяка")
