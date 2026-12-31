@@ -16,7 +16,7 @@ def shell(*args):
 def launch(open_queue=False):
     shell("am", "start", "-W", "-n", pkg + "/.MainActivity")
     if open_queue:
-        click("Открыть очередь")
+        scroll_to("Открыть очередь", tap=True)
 
 def capture(name):
     with open(name + ".png", "wb") as file:
