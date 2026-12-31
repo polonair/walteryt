@@ -39,6 +39,14 @@ fun List<Episode>.ordered(order: Order): List<Episode> {
             .then(byKey).thenBy { it.publishedMs }.thenBy { it.videoId })
 }
 
+fun List<Episode>.adjacentPlayable(forward: Boolean, order: Order): Episode? {
+    val playable = ordered(order).filter {
+        it.audioUri != null && it.availability != Availability.WAITING
+    }
+    return if (forward) playable.firstOrNull { it.section == Section.NEXT }
+    else playable.lastOrNull { it.section == Section.HISTORY }
+}
+
 fun List<Episode>.select(id: String): List<Episode> {
     val selected = single { it.videoId == id }
     require(selected.audioUri != null && all { it.accountId == selected.accountId })

@@ -76,4 +76,21 @@ class AudioPolicyTest {
         assertEquals(0L, window.deficit(listOf(ready.copy(availability = Availability.REMOVED))))
         assertEquals(hour, window.deficit(listOf(missing.copy(section = Section.CURRENT))))
     }
+
+    @Test fun offlineReserveCountsReadyCurrentRemainderAndAllReadyNextFilesOnly() {
+        val current = episode(0).copy(section = Section.CURRENT, positionMs = 12 * 60_000L, audioUri = "file:current")
+        val first = episode(1).copy(audioUri = "file:first")
+        val second = episode(2).copy(audioUri = "file:second")
+        val notReady = episode(3).copy(durationMs = 20 * 60_000L)
+        val history = episode(4).copy(durationMs = 30 * 60_000L, audioUri = "file:history")
+            .toHistory(1, false)
+        val rows = listOf(current, first, second, notReady, history)
+        assertEquals(2 * hour + 48 * 60_000L, cachedAheadMs(rows))
+    }
+
+    @Test fun offlineLabelRoundsPartialMinutesUpAndFormatsHours() {
+        assertEquals("2 ч 48 мин", offlineTimeLabel(2 * hour + 48 * 60_000L))
+        assertEquals("1 ч 1 мин", offlineTimeLabel(hour + 1))
+        assertEquals("0 мин", offlineTimeLabel(0))
+    }
 }

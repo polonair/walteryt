@@ -297,10 +297,11 @@ class PlaybackService : MediaSessionService() {
 
     private fun external(forward: Boolean) {
         if (!options.skipEpisodes) return jump(forward)
-        val items = rows.ordered(order).filter { it.audioUri != null && it.availability != Availability.WAITING }
-        val target = if (forward) items.firstOrNull { it.section == Section.NEXT }
-            else items.lastOrNull { it.section == Section.HISTORY }
-        target?.let { select(it.videoId) }
+        navigate(forward)
+    }
+
+    fun navigate(forward: Boolean) {
+        rows.adjacentPlayable(forward, order)?.let { select(it.videoId) }
     }
 
     private inner class Controls(player: Player) : ForwardingPlayer(player) {

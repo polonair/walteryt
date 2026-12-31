@@ -5,6 +5,15 @@ data class AudioTrack(val id: String, val voice: Voice, val bitrate: Int)
 data class AudioFile(val account: Account, val videoId: String, val trackId: String,
                      val revision: String, val bytes: Long, val complete: Boolean)
 
+internal fun cachedAheadMs(rows: List<Episode>): Long = rows
+    .filter { it.section != Section.HISTORY && it.audioUri != null }
+    .sumOf { if (it.section == Section.CURRENT) it.remainingMs else it.durationMs }
+
+internal fun offlineTimeLabel(milliseconds: Long): String {
+    val minutes = (milliseconds.coerceAtLeast(0) + 59_999) / 60_000
+    return if (minutes < 60) "$minutes мин" else "${minutes / 60} ч ${minutes % 60} мин"
+}
+
 fun originalTrack(tracks: List<AudioTrack>) = tracks
     .filter { it.voice == Voice.ORIGINAL && it.bitrate > 0 }
     .minByOrNull { it.bitrate }
@@ -26,8 +35,7 @@ data class AudioWindow(val aheadHours: Int = 3, val historyHours: Int = 3) {
         if (item.section == Section.CURRENT) item.remainingMs else item.durationMs
 
     fun deficit(rows: List<Episode>): Long {
-        val cached = rows.filter { it.section != Section.HISTORY && it.audioUri != null }
-            .sumOf(::contribution)
+        val cached = cachedAheadMs(rows)
         return (aheadHours * 3_600_000L - cached).coerceAtLeast(0)
     }
 

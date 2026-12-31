@@ -1,7 +1,10 @@
 package top.polonair.walteryt
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
+import android.content.ComponentName
+import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
@@ -9,6 +12,7 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.IBinder
 import android.provider.Settings
 import android.view.Gravity
 import android.widget.*
@@ -23,6 +27,18 @@ import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
     private var accountPanel: AccountPanel? = null
+    private var playback: PlaybackService? = null
+    private var serviceBound = false
+    private var playbackSettingsButton: Button? = null
+    private var storageSettingsButton: Button? = null
+    private val serviceConnection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName, binder: IBinder) {
+            playback = (binder as PlaybackService.Local).service
+            playbackSettingsButton?.isEnabled = true
+            storageSettingsButton?.isEnabled = true
+        }
+        override fun onServiceDisconnected(name: ComponentName) { playback = null }
+    }
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         accountPanel?.result(requestCode, resultCode, data)
@@ -39,6 +55,10 @@ class MainActivity : Activity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         val prefs = getSharedPreferences("app", MODE_PRIVATE)
+        if (shouldOpenQueueOnLaunch(BuildConfig.DEBUG, prefs.contains("session"), intent.getBooleanExtra("show_settings", false))) {
+            openQueue()
+            return
+        }
         val first = prefs.getLong("first", System.currentTimeMillis())
         prefs.edit().putLong("first", first).apply()
         val date = SimpleDateFormat("dd.MM.yyyy HH:mm:ss", Locale.ROOT).format(Date(first))
@@ -74,15 +94,103 @@ class MainActivity : Activity() {
         column.addView(Button(this).apply {
             text = "Открыть очередь"
             isAllCaps = false
-            setOnClickListener { startActivity(Intent(this@MainActivity, QueueActivity::class.java)) }
+            setOnClickListener { openQueue() }
         })
-        if (!BuildConfig.DEBUG) accountPanel = AccountPanel(this, column)
+        if (!BuildConfig.DEBUG) accountPanel = AccountPanel(this, column, ::openQueue)
+        if (intent.getBooleanExtra("show_settings", false) || BuildConfig.DEBUG) {
+            val playbackButton = Button(this).apply {
+                text = "Настройки воспроизведения"
+                isAllCaps = false
+                isEnabled = false
+                setOnClickListener { showPlaybackSettings() }
+            }
+            playbackSettingsButton = playbackButton
+            column.addView(playbackButton)
+            val storageButton = Button(this).apply {
+                text = "Хранение и сеть"
+                isAllCaps = false
+                isEnabled = false
+                setOnClickListener { showStorageSettings() }
+            }
+            storageSettingsButton = storageButton
+            column.addView(storageButton)
+            serviceBound = bindService(Intent(this, PlaybackService::class.java).setAction("local"), serviceConnection, BIND_AUTO_CREATE)
+        }
         setContentView(ScrollView(this).apply {
             isFillViewport = true
             setBackgroundColor(ink)
             addView(column)
         })
         ready()
+    }
+
+    private fun openQueue() {
+        if (intent.getBooleanExtra("show_settings", false)) {
+            finish()
+            return
+        }
+        startActivity(Intent(this, QueueActivity::class.java))
+        finish()
+    }
+
+    private fun showStorageSettings() {
+        val service = playback ?: run {
+            message.text = "Настройки плеера ещё загружаются"
+            return
+        }
+        val window = service.window
+        AlertDialog.Builder(this).setTitle("Хранение аудио")
+            .setItems(arrayOf("Загрузка · ${window.aheadHours} ч", "История · ${window.historyHours} ч", "Сеть · ${service.mode.label}")) { _, choice ->
+                when (choice) {
+                    0 -> chooseHours("Загрузка, часы", window.aheadHours) { service.setWindow(window.copy(aheadHours = it)) }
+                    1 -> chooseHours("История, часы", window.historyHours) { service.setWindow(window.copy(historyHours = it)) }
+                    2 -> AlertDialog.Builder(this).setTitle("Загрузка аудио")
+                        .setSingleChoiceItems(arrayOf("Только Wi-Fi", "Wi-Fi и мобильная сеть", "Только вручную"), service.mode.ordinal) { dialog, index ->
+                            dialog.dismiss()
+                            service.network(NetworkMode.entries[index])
+                        }.show()
+                }
+            }.show()
+    }
+
+    private fun chooseHours(title: String, current: Int, apply: (Int) -> Unit) {
+        val picker = android.widget.NumberPicker(this).apply { minValue = 1; maxValue = 24; value = current; wrapSelectorWheel = false }
+        AlertDialog.Builder(this).setTitle(title).setView(picker)
+            .setPositiveButton("Готово") { _, _ -> picker.clearFocus(); apply(picker.value) }
+            .setNegativeButton("Отмена", null).show()
+    }
+
+    private fun showPlaybackSettings() {
+        val service = playback ?: run {
+            message.text = "Настройки плеера ещё загружаются"
+            return
+        }
+        val options = service.options
+        AlertDialog.Builder(this).setTitle("Воспроизведение")
+            .setItems(arrayOf(
+                if (options.skipEpisodes) "Гарнитура · выпуски" else "Гарнитура · перемотка",
+                "Назад · ${options.backSeconds} с",
+                "Вперёд · ${options.aheadSeconds} с"
+            )) { _, selected ->
+                when (selected) {
+                    0 -> service.configure(options.copy(skipEpisodes = !options.skipEpisodes))
+                    1 -> chooseSeconds("Назад, секунд", options.backSeconds) { service.configure(service.options.copy(backSeconds = it)) }
+                    2 -> chooseSeconds("Вперёд, секунд", options.aheadSeconds) { service.configure(service.options.copy(aheadSeconds = it)) }
+                }
+            }.show()
+    }
+
+    private fun chooseSeconds(title: String, current: Int, apply: (Int) -> Unit) {
+        val picker = android.widget.NumberPicker(this).apply { minValue = 5; maxValue = 60; value = current; wrapSelectorWheel = false }
+        AlertDialog.Builder(this).setTitle(title).setView(picker)
+            .setPositiveButton("Готово") { _, _ -> picker.clearFocus(); apply(picker.value) }
+            .setNegativeButton("Отмена", null).show()
+    }
+
+    private val NetworkMode.label: String get() = when (this) {
+        NetworkMode.WIFI -> "только Wi-Fi"
+        NetworkMode.ANY -> "Wi-Fi и мобильная сеть"
+        NetworkMode.MANUAL -> "только вручную"
     }
 
     private fun ready(): Unit = button("Проверить обновления") { checkRelease() }
@@ -193,6 +301,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         accountPanel?.close()
+        if (serviceBound) unbindService(serviceConnection)
         worker.shutdownNow()
         super.onDestroy()
     }

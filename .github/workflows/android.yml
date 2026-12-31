@@ -33,6 +33,7 @@ jobs:
           path: |
             app/build/test-results
             app/build/outputs/apk/debug/*.apk
+            ui-*.png
       - name: Prepare upgrade pair
         if: env.QUICK != 'true'
         run: |

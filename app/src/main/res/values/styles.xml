@@ -1,0 +1,11 @@
+<resources>
+    <style name="WalterTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">@color/walter_mint</item>
+        <item name="android:windowBackground">@color/walter_background</item>
+        <item name="android:statusBarColor">@color/walter_background</item>
+        <item name="android:navigationBarColor">@color/walter_background</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+</resources>

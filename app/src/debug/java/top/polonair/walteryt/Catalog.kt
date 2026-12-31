@@ -6,10 +6,17 @@ internal suspend fun prepareCatalog(db: Library, context: android.content.Contex
     val account = Account("offline-fixture")
     val dao = db.queue()
     db.withTransaction {
-        val titles = listOf("Открытие сезона", "Сигнал маяка", "Ночная смена", "Первые лучи").toMutableList()
-        if (java.io.File(context.filesDir, "ci-transfer").exists()) titles.add("Тест загрузки")
+        val titles = listOf(
+            "Открытие сезона", "Сигнал маяка", "Ночная смена", "Первые лучи",
+            "Тихие улицы", "Как устроена память", "Радионочь", "История одного острова",
+            "Почему города растут у воды", "Длинный разговор о науке, людях и неожиданных открытиях",
+            "Поезда после полуночи", "Полевые записи", "Шум северного леса", "Три способа увидеть больше",
+            "Медленный маршрут домой", "Наблюдения за звёздами", "Письма из маленького города",
+            "Как меняется берег", "Один день на маяке", "Слова и их история", "Записки путешественника"
+        ).toMutableList()
+        if (java.io.File(context.filesDir, "ci-transfer").exists()) titles.add(4, "Тест загрузки")
         dao.add(titles.mapIndexed { i, title ->
-            Episode(account.id, "episode-$i", title, "Радиолаборатория", i.toLong(), 90000,
+            Episode(account.id, "episode-$i", title, "Радиолаборатория", i.toLong(), if (i <= 5) 90000 else (15 + i) * 1000L,
                 when (i) {
                     0 -> Section.HISTORY
                     1 -> Section.CURRENT

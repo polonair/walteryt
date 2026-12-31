@@ -1,34 +1,47 @@
 package top.polonair.walteryt
 
 import android.app.AlertDialog
+import android.content.*
 import android.graphics.Color
 import android.graphics.Typeface
+import android.net.Uri
 import android.os.Bundle
+import android.os.IBinder
+import android.os.SystemClock
 import android.view.Gravity
+import android.view.View
 import android.widget.*
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.lifecycle.lifecycleScope
-import android.content.*
-import android.os.IBinder
-import android.os.SystemClock
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class QueueActivity : ComponentActivity() {
     private lateinit var playback: PlaybackService
     private var queueScroll: ScrollView? = null
+    private var queueScrollY = 0
     private var audioStatus: TextView? = null
-    private var syncStatus: TextView? = null
+    private var offlineStatus: TextView? = null
     private val catalogListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (!BuildConfig.DEBUG && !isFinishing) when (key) {
-            "status" -> syncStatus?.text = session.getString("status", "Войдите в YouTube на главном экране")
-            "channel" -> recreate()
+            "channel" -> render(false)
             "revision" -> if (::playback.isInitialized) playback.reloadCatalog()
         }
     }
     private val current get() = playback.current
     private var scrub: SeekBar? = null
+    private var clock: TextView? = null
+    private var toggle: TextView? = null
+    private var rate: TextView? = null
+    private var miniProgress: ProgressBar? = null
+    private var miniClock: TextView? = null
+    private var miniToggle: TextView? = null
+    private var currentProgress: ProgressBar? = null
+    private var currentPercent: TextView? = null
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
             playback = (binder as PlaybackService.Local).service
@@ -37,57 +50,419 @@ class QueueActivity : ComponentActivity() {
         }
         override fun onServiceDisconnected(name: ComponentName) { finish() }
     }
-    private val pad by lazy { (16 * resources.displayMetrics.density).toInt() }
-    private val mint = Color.rgb(109, 239, 190)
-    private lateinit var clock: TextView
-    private lateinit var toggle: Button
+    private val pad by lazy { WalterUi.dp(this, 16) }
     private val back = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() { render(false) }
     }
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        window.statusBarColor = WalterUi.background
+        window.navigationBarColor = WalterUi.background
         session.registerOnSharedPreferenceChangeListener(catalogListener)
         onBackPressedDispatcher.addCallback(this, back)
         bindService(Intent(this, PlaybackService::class.java).setAction("local"), connection, BIND_AUTO_CREATE)
         lifecycleScope.launch {
             while (true) {
                 delay(500)
-                audioStatus?.let { label ->
-                    val status = playback.downloads.status
-                    if (label.text != status) label.text = status
-                    label.visibility = if (status.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE
+                if (::playback.isInitialized) {
+                    audioStatus?.let { label ->
+                        val status = playback.downloads.status
+                        if (label.text != status) label.text = status
+                        label.visibility = if (status.isEmpty()) View.GONE else View.VISIBLE
+                    }
+                    refresh()
                 }
-                if (::toggle.isInitialized) refresh()
             }
         }
     }
 
-    private fun choose(title: String, range: IntRange, value: Int, apply: (Int) -> Unit) {
-        val picker = NumberPicker(this).apply {
-            minValue = range.first
-            maxValue = range.last
-            this.value = value
-            wrapSelectorWheel = false
-        }
-        AlertDialog.Builder(this).setTitle(title).setView(picker)
-            .setPositiveButton("Готово") { _, _ -> picker.clearFocus(); apply(picker.value) }
-            .setNegativeButton("Отмена", null).show()
+    private fun column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+    private fun row() = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
     }
 
-    private fun sleep() {
-        fun set(minutes: Int?) {
-            playback.timer.set(minutes, SystemClock.elapsedRealtime())
-            render(true)
+    private fun label(value: String, size: Float, color: Int = WalterUi.text) = TextView(this).apply {
+        text = value
+        textSize = size
+        setTextColor(color)
+    }
+
+    private fun icon(value: String, description: String, click: () -> Unit) = TextView(this).apply {
+        text = value
+        contentDescription = description
+        setTextColor(WalterUi.text)
+        textSize = 23f
+        gravity = Gravity.CENTER
+        minWidth = WalterUi.dp(this@QueueActivity, 48)
+        minHeight = WalterUi.dp(this@QueueActivity, 48)
+        isClickable = true
+        isFocusable = true
+        setOnClickListener { click() }
+    }
+
+    private fun title(value: String, size: Float) = label(value, size).apply {
+        setTypeface(typeface, Typeface.BOLD)
+        maxLines = 2
+        ellipsize = android.text.TextUtils.TruncateAt.END
+    }
+
+    private fun formatDuration(ms: Long): String {
+        val total = (ms.coerceAtLeast(0) / 1000)
+        val hours = total / 3600
+        return if (hours > 0) "%d:%02d:%02d".format(Locale.ROOT, hours, total / 60 % 60, total % 60)
+        else "%d:%02d".format(Locale.ROOT, total / 60, total % 60)
+    }
+
+    private fun published(date: Long) = SimpleDateFormat("d MMM", Locale.forLanguageTag("ru"))
+        .format(Date(date)).replaceFirstChar { it.lowercase(Locale.forLanguageTag("ru")) }
+
+    private fun roundedPanel(color: Int = WalterUi.surface, radius: Int = 18) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = WalterUi.rounded(this@QueueActivity, color, radius)
+        clipToOutline = true
+    }
+
+    private fun toolbar(queue: Boolean): LinearLayout = row().apply {
+        val height = WalterUi.dp(this@QueueActivity, 52)
+        if (queue) {
+            val brand = row().apply {
+                addView(label("▮▮▮", 18f, WalterUi.mint))
+                addView(label("WalterYT", 20f).apply { setTypeface(typeface, Typeface.BOLD) })
+            }
+            addView(brand, LinearLayout.LayoutParams(0, height, 1f))
+            addView(icon("⚙", "Настройки") {
+                startActivity(Intent(this@QueueActivity, MainActivity::class.java).putExtra("show_settings", true))
+            })
+        } else {
+            addView(icon("⌄", "Свернуть плеер") { render(false) })
+            addView(label("WalterYT", 19f).apply {
+                setTypeface(typeface, Typeface.BOLD)
+                gravity = Gravity.CENTER
+            }, LinearLayout.LayoutParams(0, height, 1f))
+            addView(icon("☷", "Очередь") { render(false) })
         }
-        AlertDialog.Builder(this).setTitle("Таймер сна")
-            .setItems(arrayOf("Выключить", "До конца выпуска", "Задать минуты")) { _, index ->
-                when (index) {
-                    0 -> set(null)
-                    1 -> set(0)
-                    else -> choose("Минуты", 5..120, 30) { set(it) }
+    }
+
+    private fun render(detail: Boolean) {
+        if (!::playback.isInitialized) return
+        back.isEnabled = detail && current != null
+        scrub = null
+        clock = null
+        toggle = null
+        rate = null
+        miniProgress = null
+        miniClock = null
+        miniToggle = null
+        currentProgress = null
+        currentPercent = null
+        offlineStatus = null
+        audioStatus = null
+        val root = column().apply {
+            setBackgroundColor(WalterUi.background)
+            setPadding(pad, WalterUi.dp(this@QueueActivity, 4), pad, WalterUi.dp(this@QueueActivity, 4))
+        }
+        root.addView(toolbar(!detail))
+        if (detail && current != null) buildPlayer(root) else buildQueue(root)
+        setContentView(root)
+    }
+
+    private fun buildQueue(root: LinearLayout) {
+        val rows = playback.rows
+        val top = column()
+        top.addView(title("Очередь", 28f).apply { setPadding(0, pad / 2, 0, pad / 2) })
+        val readyMs = cachedAheadMs(rows)
+        val offline = label("●  Офлайн · ${offlineTimeLabel(readyMs)}", 14f, WalterUi.mint).apply {
+            contentDescription = "Доступно офлайн ${offlineTimeLabel(readyMs)}"
+            setPadding(0, 0, 0, pad / 2)
+        }
+        offlineStatus = offline
+        top.addView(offline)
+        val storedStatus = session.getString("status", null)
+        if (!BuildConfig.DEBUG && !storedStatus.isNullOrBlank() &&
+            (session.getBoolean("expired", false) || !session.contains("session") || storedStatus.contains("ошиб", true))) {
+            top.addView(label(storedStatus, 13f, WalterUi.muted).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END })
+        }
+        root.addView(top)
+
+        val list = column()
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            clipToPadding = false
+            addView(list)
+            setOnScrollChangeListener { _, _, y, _, _ -> queueScrollY = y }
+        }
+        queueScroll = scroll
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        val sorted = rows.ordered(playback.order)
+        val sections = listOf(Section.HISTORY to "Прослушано", Section.CURRENT to "Сейчас", Section.NEXT to "Далее")
+        if (sorted.isEmpty()) {
+            list.addView(label("Пока нет выпусков", 16f, WalterUi.muted).apply { setPadding(0, pad * 2, 0, pad) })
+        }
+        sections.forEach { (section, heading) ->
+            val group = sorted.filter { it.section == section }
+            if (group.isEmpty()) return@forEach
+            val headingRow = row().apply {
+                addView(title(heading, 17f), LinearLayout.LayoutParams(0, -2, 1f))
+                if (section == Section.NEXT) addView(sortButton())
+            }
+            headingRow.setPadding(0, pad, 0, WalterUi.dp(this, 4))
+            list.addView(headingRow)
+            group.forEach { list.addView(episodeRow(it, section)) }
+        }
+        if (!BuildConfig.DEBUG) {
+            audioStatus = label(playback.downloads.status, 13f, WalterUi.mint).apply {
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                visibility = if (text.isNullOrBlank()) View.GONE else View.VISIBLE
+            }
+            list.addView(audioStatus)
+        }
+        if (queueScrollY > 0) scroll.post { scroll.scrollTo(0, queueScrollY) }
+        current?.let { root.addView(miniPlayer(it)) }
+    }
+
+    private fun sortButton(): TextView = label("☷  ${sortName(playback.order)}  ▾", 13f, WalterUi.muted).apply {
+        contentDescription = "Сортировка: ${sortName(playback.order)}"
+        gravity = Gravity.CENTER_VERTICAL
+        minHeight = WalterUi.dp(this@QueueActivity, 44)
+        setPadding(pad / 2, 0, 0, 0)
+        setOnClickListener {
+            val popup = PopupMenu(this@QueueActivity, this)
+            val values = listOf(Order.SHORTEST, Order.LONGEST, Order.NEWEST, Order.OLDEST)
+            values.forEachIndexed { index, order ->
+                popup.menu.add(0, index, index, sortName(order)).apply {
+                    isCheckable = true
+                    isChecked = playback.order == order
                 }
-            }.show()
+            }
+            popup.menu.setGroupCheckable(0, true, true)
+            popup.setOnMenuItemClickListener { item ->
+                playback.sort(values[item.itemId])
+                render(false)
+                true
+            }
+            popup.show()
+        }
+    }
+
+    private fun sortName(order: Order) = when (order) {
+        Order.SHORTEST -> "Сначала короткие"
+        Order.LONGEST -> "Сначала длинные"
+        Order.NEWEST -> "Сначала новые"
+        Order.OLDEST -> "Сначала старые"
+    }
+
+    private fun episodeRow(item: Episode, section: Section): View {
+        val isCurrent = section == Section.CURRENT
+        val panel = row().apply {
+            background = WalterUi.rounded(this@QueueActivity, if (isCurrent) WalterUi.selected else WalterUi.background, 15)
+            minimumHeight = WalterUi.dp(this@QueueActivity, 76)
+            setPadding(WalterUi.dp(this@QueueActivity, 8), WalterUi.dp(this@QueueActivity, 5), 0, WalterUi.dp(this@QueueActivity, 5))
+            isClickable = true
+            isFocusable = true
+        }
+        if (isCurrent) panel.addView(label("▮", 16f, WalterUi.mint).apply { gravity = Gravity.CENTER; contentDescription = "Сейчас воспроизводится" },
+            LinearLayout.LayoutParams(WalterUi.dp(this, 24), -1))
+        val art = episodeArtwork(item, 88, 56)
+        panel.addView(art)
+        val info = column().apply { setPadding(WalterUi.dp(this@QueueActivity, 10), 0, 0, 0) }
+        info.addView(title(item.title, 15.5f))
+        val duration = if (item.availability == Availability.WAITING) "Эфир" else formatDuration(item.durationMs)
+        info.addView(label("${item.channel} · ${published(item.publishedMs)} · $duration", 12.5f, WalterUi.muted).apply {
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(0, WalterUi.dp(this@QueueActivity, 3), 0, 0)
+        })
+        if (isCurrent && item.durationMs > 0) {
+            val percent = (playback.position.toDouble() / item.durationMs).coerceIn(0.0, 1.0)
+            val progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+                max = 1000
+                progress = (percent * max).toInt()
+                progressTintList = android.content.res.ColorStateList.valueOf(WalterUi.mint)
+                progressBackgroundTintList = android.content.res.ColorStateList.valueOf(WalterUi.track)
+                contentDescription = "Прослушано ${(percent * 100).toInt()}%"
+            }
+            currentProgress = progress
+            val progressLine = row().apply {
+                addView(progress, LinearLayout.LayoutParams(0, WalterUi.dp(this@QueueActivity, 4), 1f))
+                val percentLabel = label("${(percent * 100).toInt()} %", 10f, WalterUi.muted).apply {
+                    setPadding(WalterUi.dp(this@QueueActivity, 7), 0, 0, 0)
+                }
+                currentPercent = percentLabel
+                addView(percentLabel)
+            }
+            info.addView(progressLine, LinearLayout.LayoutParams(-1, WalterUi.dp(this, 12)).apply { topMargin = WalterUi.dp(this@QueueActivity, 6) })
+        }
+        panel.addView(info, LinearLayout.LayoutParams(0, -2, 1f))
+        val state = when {
+            item.audioUri != null -> "✓"
+            item.availability == Availability.WAITING -> "◷"
+            section == Section.HISTORY -> "✓"
+            else -> "↓"
+        }
+        panel.addView(icon(state, when {
+            item.audioUri != null -> "Скачано"
+            item.availability == Availability.WAITING -> "Ожидается эфир"
+            section == Section.HISTORY -> "Прослушано"
+            else -> "Скачать"
+        }) { if (!isCurrent && item.audioUri == null) requestAudio(item) }.apply {
+            setTextColor(if (item.audioUri != null || section == Section.HISTORY) WalterUi.mint else WalterUi.muted)
+            textSize = 18f
+        })
+        panel.addView(icon("⋮", "Действия: ${item.title}") { episodeMenu(item, section, panel) })
+        panel.setOnClickListener {
+            when {
+                section == Section.CURRENT -> render(true)
+                item.audioUri != null -> playback.select(item.videoId)
+                else -> requestAudio(item)
+            }
+        }
+        return panel
+    }
+
+    private fun episodeMenu(item: Episode, section: Section, anchor: View) {
+        val popup = PopupMenu(this, anchor)
+        if (section == Section.NEXT) popup.menu.add("Переместить в историю")
+        if (!BuildConfig.DEBUG) popup.menu.add("Открыть в YouTube")
+        popup.setOnMenuItemClickListener { menu ->
+            if (menu.title == "Переместить в историю") moveToHistory(item)
+            else if (menu.title == "Открыть в YouTube") openVideo(item)
+            true
+        }
+        popup.show()
+    }
+
+    private fun miniPlayer(item: Episode): View {
+        val panel = roundedPanel(WalterUi.miniSurface, 18).apply {
+            elevation = WalterUi.dp(this@QueueActivity, 8).toFloat()
+            setPadding(WalterUi.dp(this@QueueActivity, 10), WalterUi.dp(this@QueueActivity, 8), WalterUi.dp(this@QueueActivity, 8), WalterUi.dp(this@QueueActivity, 8))
+        }
+        val progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 1000
+            this.progress = if (item.durationMs > 0) ((playback.position.toDouble() / item.durationMs).coerceIn(0.0, 1.0) * max).toInt() else 0
+            progressTintList = android.content.res.ColorStateList.valueOf(WalterUi.mint)
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(WalterUi.track)
+        }
+        panel.addView(progress, LinearLayout.LayoutParams(-1, WalterUi.dp(this, 3)))
+        miniProgress = progress
+        val content = row().apply { setPadding(0, WalterUi.dp(this@QueueActivity, 6), 0, 0) }
+        content.addView(episodeArtwork(item, 48, 48))
+        val details = column().apply { setPadding(WalterUi.dp(this@QueueActivity, 8), 0, 0, 0) }
+        details.addView(title(item.title, 14f))
+        val duration = label("", 11f, WalterUi.muted).apply {
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        miniClock = duration
+        details.addView(duration)
+        content.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
+        val speed = icon(speedLabel(playback.options.speedTenths), "Скорость ${speedLabel(playback.options.speedTenths)}") { speedDialog() }.apply {
+            textSize = 13f
+            setTextColor(WalterUi.mint)
+        }
+        rate = speed
+        content.addView(speed)
+        val play = icon(if (playback.playing) "Ⅱ" else "▶", if (playback.playing) "Пауза" else "Продолжить") { playback.toggle(); refresh() }.apply {
+            textSize = 23f
+            setTextColor(WalterUi.mint)
+        }
+        miniToggle = play
+        content.addView(play)
+        panel.addView(content)
+        panel.setOnClickListener { render(true) }
+        details.setOnClickListener { render(true) }
+        return panel
+    }
+
+    private fun buildPlayer(root: LinearLayout) {
+        val active = current ?: return
+        val content = column().apply { setPadding(0, 0, 0, WalterUi.dp(this@QueueActivity, 4)) }
+        val scroll = ScrollView(this).apply { isFillViewport = false; addView(content) }
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        val widthDp = (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt() - 2 * 16
+        val heightDp = (widthDp * .60f).toInt().coerceIn(205, 340)
+        val cover = episodeArtwork(active, widthDp, heightDp)
+        content.addView(cover)
+        val heading = row().apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, pad, 0, 0) }
+        heading.addView(title(active.title, 25f), LinearLayout.LayoutParams(0, -2, 1f))
+        heading.addView(icon("♡", "Нравится") {}.apply {
+            isEnabled = false
+            alpha = .55f
+            textSize = 28f
+        })
+        content.addView(heading)
+        content.addView(label(active.channel, 17f, WalterUi.muted).apply { setPadding(0, 2, 0, pad) })
+        val seek = SeekBar(this).apply {
+            max = 1000
+            progressTintList = android.content.res.ColorStateList.valueOf(WalterUi.mint)
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(WalterUi.track)
+            thumbTintList = android.content.res.ColorStateList.valueOf(WalterUi.mint)
+            contentDescription = "Позиция воспроизведения"
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(view: SeekBar, value: Int, fromUser: Boolean) {}
+                override fun onStartTrackingTouch(view: SeekBar) {}
+                override fun onStopTrackingTouch(view: SeekBar) {
+                    playback.seek(active.durationMs * view.progress / view.max)
+                }
+            })
+        }
+        content.addView(seek)
+        scrub = seek
+        val times = row().apply {
+            addView(label("", 13f, WalterUi.muted).also { clock = it }, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(label(formatDuration(active.durationMs), 13f, WalterUi.muted))
+        }
+        content.addView(times)
+        transport(active).also { root.addView(it) }
+        bottomActions(active).also { root.addView(it) }
+        refresh()
+    }
+
+    private fun transport(active: Episode): LinearLayout = row().apply {
+        gravity = Gravity.CENTER
+        val previous = icon("|◀", "Предыдущий выпуск") { playback.navigate(false); render(true) }
+        val rewind = icon("↶\n${playback.options.backSeconds}", "Назад на ${playback.options.backSeconds} с") { playback.jump(false) }
+        val play = icon(if (playback.playing) "Ⅱ" else "▶", if (playback.playing) "Пауза" else "Продолжить") { playback.toggle(); refresh() }.apply {
+            textSize = 30f
+            setTextColor(WalterUi.background)
+            background = WalterUi.rounded(this@QueueActivity, WalterUi.mint, 50)
+            minWidth = WalterUi.dp(this@QueueActivity, 64)
+            minHeight = WalterUi.dp(this@QueueActivity, 64)
+        }
+        toggle = play
+        val forward = icon("↷\n${playback.options.aheadSeconds}", "Вперёд на ${playback.options.aheadSeconds} с") { playback.jump(true) }
+        val next = icon("▶|", "Следующий выпуск") { playback.navigate(true); render(true) }
+        val available = playback.rows.filter { it.audioUri != null && it.availability != Availability.WAITING }
+        previous.isEnabled = available.any { it.section == Section.HISTORY }
+        next.isEnabled = available.any { it.section == Section.NEXT }
+        previous.alpha = if (previous.isEnabled) 1f else .35f
+        next.alpha = if (next.isEnabled) 1f else .35f
+        listOf(previous, rewind, play, forward, next).forEachIndexed { i, button ->
+            addView(button, LinearLayout.LayoutParams(0, WalterUi.dp(this@QueueActivity, if (i == 2) 72 else 64), 1f))
+        }
+    }
+
+    private fun bottomActions(active: Episode): LinearLayout = row().apply {
+        gravity = Gravity.CENTER
+        val actions = listOf<Triple<String, String, () -> Unit>>(
+            Triple(speedLabel(playback.options.speedTenths), "Скорость воспроизведения") { speedDialog() },
+            Triple("◷", "Таймер сна") { sleep() },
+            Triple("▶", "Открыть в YouTube") { openVideo(active) },
+            Triple("▤", "Описание выпуска") {},
+            Triple("▱", "Комментарии") {}
+        )
+        actions.forEachIndexed { index, (symbol, description, click) ->
+            val button = icon(symbol, description, click).apply {
+                textSize = if (index == 0) 16f else 23f
+                setTextColor(if (index == 0) WalterUi.mint else WalterUi.text)
+                if (index >= 3) { isEnabled = false; alpha = .4f }
+            }
+            if (index == 0) rate = button
+            addView(button, LinearLayout.LayoutParams(0, WalterUi.dp(this@QueueActivity, 56), 1f))
+        }
     }
 
     private fun requestAudio(item: Episode) {
@@ -110,193 +485,55 @@ class QueueActivity : ComponentActivity() {
     }
 
     private fun openVideo(item: Episode) {
-        val link = youtubeLink(item.videoId, item.positionMs) ?: return
-        try { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(link))) }
+        val link = youtubeLink(item.videoId, if (item.videoId == current?.videoId) playback.position else item.positionMs) ?: return
+        try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link))) }
         catch (_: ActivityNotFoundException) { Toast.makeText(this, "Не удалось открыть YouTube", Toast.LENGTH_SHORT).show() }
     }
 
     private fun moveToHistory(item: Episode) {
-        AlertDialog.Builder(this)
-            .setTitle(item.title)
+        AlertDialog.Builder(this).setTitle(item.title)
             .setMessage("Переместить выпуск в историю? Позиция сохранится.")
-            .apply {
-                if (!BuildConfig.DEBUG) setNeutralButton("Открыть в YouTube") { _, _ -> openVideo(item) }
-            }
             .setNegativeButton("Отмена", null)
-            .setPositiveButton("В историю") { _, _ ->
-                playback.archive(item.videoId)
+            .setPositiveButton("В историю") { _, _ -> playback.archive(item.videoId) }
+            .apply { if (!BuildConfig.DEBUG) setNeutralButton("Открыть в YouTube") { _, _ -> openVideo(item) } }
+            .show()
+    }
+
+    private fun sleep() {
+        AlertDialog.Builder(this).setTitle("Таймер сна")
+            .setItems(arrayOf("Выключить", "До конца выпуска", "Задать минуты")) { _, index ->
+                when (index) {
+                    0 -> playback.timer.set(null, SystemClock.elapsedRealtime())
+                    1 -> playback.timer.set(0, SystemClock.elapsedRealtime())
+                    else -> chooseMinutes()
+                }
+                refresh()
             }.show()
     }
 
-    private fun column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-
-    private fun LinearLayout.label(value: String, size: Float, color: Int = Color.WHITE) =
-        TextView(context).also {
-            it.setTextColor(color)
-            it.textSize = size
-            it.text = value
-            it.setPadding(0, pad / 2, 0, pad / 2)
-            addView(it)
-        }
-
-    private fun LinearLayout.button(title: String, click: () -> Unit) =
-        Button(context).also {
-            it.text = title
-            it.isAllCaps = false
-            it.setTextColor(mint)
-            it.setOnClickListener { click() }
-            addView(it)
-        }
-
-    private fun render(detail: Boolean) {
-        back.isEnabled = detail
-        val root = column().apply {
-            setBackgroundColor(Color.rgb(16, 25, 32))
-            setPadding(pad, pad * 2, pad, pad * 2)
-        }
-        val list = column()
-        val scroll = ScrollView(this).apply { addView(list) }
-        val offset = if (!detail && !BuildConfig.DEBUG) queueScroll?.scrollY ?: 0 else 0
-        queueScroll = if (detail) null else scroll
-        if (offset > 0) scroll.post { scroll.scrollTo(0, offset) }
-        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
-        if (!BuildConfig.DEBUG) audioStatus = root.label(playback.downloads.status, 14f, mint).apply { maxLines = 4 }
-        val active = current
-        val rows = playback.rows
-        val order = playback.order
-        scrub = null
-        if (detail && active != null) {
-            list.button("К очереди") { render(false) }
-            list.label(active.title, 30f).setTypeface(null, Typeface.BOLD)
-            list.label(active.channel, 18f, mint)
-            if (youtubeLink(active.videoId, 0) != null) {
-                list.button("Открыть в YouTube") {
-                    val link = youtubeLink(active.videoId, playback.position)
-                    try {
-                        startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(link)))
-                    } catch (_: ActivityNotFoundException) {
-                        Toast.makeText(this, "Не удалось открыть ссылку", Toast.LENGTH_SHORT).show()
-                    }
-                }
-            }
-            val options = playback.options
-            scrub = SeekBar(this).apply {
-                max = active.durationMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-                contentDescription = "Позиция воспроизведения"
-                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(view: SeekBar, value: Int, fromUser: Boolean) {}
-                    override fun onStartTrackingTouch(view: SeekBar) {}
-                    override fun onStopTrackingTouch(view: SeekBar) = playback.seek(view.progress.toLong())
-                })
-                list.addView(this)
-            }
-            list.button("Назад на ${options.backSeconds} с") { playback.jump(false) }
-                .setOnLongClickListener {
-                    choose("Назад, секунд", 5..60, options.backSeconds) {
-                        playback.configure(playback.options.copy(backSeconds = it))
-                    }
-                    true
-                }
-            list.button("Вперёд на ${options.aheadSeconds} с") { playback.jump(true) }
-                .setOnLongClickListener {
-                    choose("Вперёд, секунд", 5..60, options.aheadSeconds) {
-                        playback.configure(playback.options.copy(aheadSeconds = it))
-                    }
-                    true
-                }
-            val timer = playback.timer
-            val sleepLabel = if (timer.endOfEpisode) "до конца выпуска" else timer.deadline?.let {
-                "${(it - SystemClock.elapsedRealtime() + 59999) / 60000} мин"
-            } ?: "выкл."
-            list.button("Таймер · $sleepLabel") { sleep() }
-            list.button(if (options.skipEpisodes) "Гарнитура · выпуски" else "Гарнитура · перемотка") {
-                playback.configure(playback.options.copy(skipEpisodes = !options.skipEpisodes))
-            }
-        } else {
-            list.label("Очередь", 28f).setTypeface(null, Typeface.BOLD)
-            list.button("Хранение аудио") {
-                val window = playback.window
-                AlertDialog.Builder(this).setTitle("Хранение аудио")
-                    .setItems(arrayOf("Загрузка · ${window.aheadHours} ч", "История · ${window.historyHours} ч", "Сеть")) { _, i ->
-                        if (i == 0) choose("Загрузка, часы", 1..24, window.aheadHours) {
-                            playback.setWindow(window.copy(aheadHours = it))
-                        } else if (i == 1) choose("История, часы", 1..24, window.historyHours) {
-                            playback.setWindow(window.copy(historyHours = it))
-                        } else {
-                            AlertDialog.Builder(this).setTitle("Загрузка аудио")
-                                .setSingleChoiceItems(arrayOf("Только Wi-Fi", "Wi-Fi и мобильная сеть", "Только вручную"),
-                                    playback.mode.ordinal) { dialog, index ->
-                                    dialog.dismiss()
-                                    playback.network(NetworkMode.entries[index])
-                                }.show()
-                        }
-                    }.show()
-            }
-            if (!BuildConfig.DEBUG) {
-                syncStatus = list.label(session.getString("status", null) ?: "Войдите в YouTube на главном экране", 15f, mint)
-            } else if (rows.isEmpty()) list.label("Пока нет выпусков", 16f)
-            val sorted = rows.ordered(order)
-            for ((section, title) in listOf(Section.HISTORY to "Прослушано", Section.CURRENT to "Сейчас", Section.NEXT to "Далее")) {
-                val group = sorted.filter { it.section == section }
-                if (group.isEmpty()) continue
-                list.label(title, 14f, mint)
-                if (section == Section.NEXT) {
-                    val names = listOf("Сначала старые", "Сначала новые", "Сначала короткие", "Сначала длинные")
-                    list.button(names[order.ordinal]) {
-                        playback.sort(Order.entries[(order.ordinal + 1) % Order.entries.size])
-                    }
-                }
-                group.forEach { item ->
-                    list.label(if (BuildConfig.DEBUG) item.title else (if (item.audioUri != null) "✓ " else "") + item.title + "\n" + item.channel + " · " + (if (item.availability == Availability.WAITING) "Эфир" else "%d:%02d".format(item.durationMs / 60000, item.durationMs / 1000 % 60)), 19f).apply {
-                        setPadding(0, pad, 0, pad)
-                        if (section == Section.NEXT) {
-                            setOnLongClickListener { moveToHistory(item); true }
-                        }
-                        setOnClickListener {
-                            if (section == Section.CURRENT) render(true)
-                            else if (item.audioUri != null) playback.select(item.videoId)
-                            else requestAudio(item)
-                        }
-                    }
-                }
-            }
-        }
-        if (active != null) {
-            if (!detail) root.label(active.title, 18f, mint).apply {
-                gravity = Gravity.CENTER
-                setOnClickListener { render(true) }
-            }
-            clock = root.label("", 16f).apply { gravity = Gravity.CENTER }
-            val controls = LinearLayout(this)
-            root.addView(controls)
-            toggle = controls.button("") {
-                if (active.audioUri == null && !playback.hasMedia) requestAudio(active) else playback.toggle()
-                refresh()
-            }
-            toggle.layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-            rate = controls.button("") { speedDialog() }
-            refresh()
-        }
-        setContentView(root)
+    private fun chooseMinutes() {
+        val picker = NumberPicker(this).apply { minValue = 5; maxValue = 120; value = 30; wrapSelectorWheel = false }
+        AlertDialog.Builder(this).setTitle("Минуты").setView(picker)
+            .setPositiveButton("Готово") { _, _ -> picker.clearFocus(); playback.timer.set(picker.value, SystemClock.elapsedRealtime()); refresh() }
+            .setNegativeButton("Отмена", null).show()
     }
 
-    private lateinit var rate: Button
-
-    private fun speedLabel(tenths: Int) = "${tenths / 10f}×"
+    private fun speedLabel(tenths: Int): String = if (tenths % 10 == 0) "${tenths / 10}×"
+        else String.format(Locale.forLanguageTag("ru"), "%.1f×", tenths / 10f)
 
     private fun speedDialog() {
         val panel = column().apply { setPadding(pad, pad, pad, 0) }
-        val stepper = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         val slider = SeekBar(this).apply { max = 25 }
+        val stepper = row()
         panel.addView(stepper)
-        val minus = stepper.button("−0.1") {}
-        val value = stepper.label("", 26f, mint).apply {
-            gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-        }
-        val plus = stepper.button("+0.1") {}
-        panel.addView(slider, LinearLayout.LayoutParams(-1, pad * 3))
-        val presets = LinearLayout(this)
+        val minus = icon("−0.1", "Медленнее") {}
+        val value = label("", 24f, WalterUi.mint).apply { gravity = Gravity.CENTER }
+        val plus = icon("+0.1", "Быстрее") {}
+        stepper.addView(minus, LinearLayout.LayoutParams(0, -2, 1f))
+        stepper.addView(value, LinearLayout.LayoutParams(0, -2, 1f))
+        stepper.addView(plus, LinearLayout.LayoutParams(0, -2, 1f))
+        panel.addView(slider)
+        val presets = row()
         panel.addView(presets)
         fun select(tenths: Int) {
             playback.setSpeed(tenths)
@@ -310,17 +547,12 @@ class QueueActivity : ComponentActivity() {
         minus.setOnClickListener { select(playback.options.speedTenths - 1) }
         plus.setOnClickListener { select(playback.options.speedTenths + 1) }
         slider.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(view: SeekBar, progress: Int, fromUser: Boolean) {
-                if (fromUser) select(progress + 5)
-            }
+            override fun onProgressChanged(view: SeekBar, progress: Int, fromUser: Boolean) { if (fromUser) select(progress + 5) }
             override fun onStartTrackingTouch(view: SeekBar) {}
             override fun onStopTrackingTouch(view: SeekBar) {}
         })
-        for (speed in listOf(10, 12, 15, 20)) {
-            presets.button(speedLabel(speed)) { select(speed) }.apply {
-                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-                setPadding(0, 0, 0, 0)
-            }
+        listOf(10, 12, 15, 20).forEach { speed ->
+            presets.addView(icon(speedLabel(speed), speedLabel(speed)) { select(speed) }, LinearLayout.LayoutParams(0, -2, 1f))
         }
         select(playback.options.speedTenths)
         AlertDialog.Builder(this).setTitle("Скорость воспроизведения")
@@ -328,24 +560,36 @@ class QueueActivity : ComponentActivity() {
     }
 
     private fun refresh() {
+        if (!::playback.isInitialized) return
         val item = current ?: return
-        fun time(ms: Long) = "%d:%02d".format(java.util.Locale.ROOT, ms / 60000, ms / 1000 % 60)
-        scrub?.let { if (!it.isPressed) it.progress = playback.position.toInt() }
-        val stamp = "${time(playback.position)} / ${time(item.durationMs)}"
-        if (clock.text != stamp) clock.text = stamp
-        val speed = speedLabel(playback.options.speedTenths)
-        if (rate.text != speed) {
-            rate.text = speed
-            rate.contentDescription = "Скорость воспроизведения · $speed"
+        val position = playback.position.coerceAtLeast(0)
+        offlineStatus?.let {
+            val value = "●  Офлайн · ${offlineTimeLabel(cachedAheadMs(playback.rows))}"
+            it.text = value
+            it.contentDescription = "Доступно офлайн ${value.substringAfter("· ")}"
         }
-        val title = if (playback.playing) "Пауза" else "Слушать"
-        if (toggle.text != title) toggle.text = title
+        scrub?.let { seek ->
+            if (!seek.isPressed && item.durationMs > 0) seek.progress = ((position.toDouble() / item.durationMs).coerceIn(0.0, 1.0) * seek.max).toInt()
+        }
+        currentProgress?.let { if (item.durationMs > 0) it.progress = ((position.toDouble() / item.durationMs).coerceIn(0.0, 1.0) * it.max).toInt() }
+        currentPercent?.let { if (item.durationMs > 0) it.text = "${(position.toDouble() / item.durationMs).coerceIn(0.0, 1.0).times(100).toInt()} %" }
+        clock?.let {
+            it.text = formatDuration(position)
+            it.contentDescription = "${formatDuration(position)} / ${formatDuration(item.durationMs)}"
+        }
+        toggle?.let { it.text = if (playback.playing) "Ⅱ" else "▶"; it.contentDescription = if (playback.playing) "Пауза" else "Слушать" }
+        miniClock?.text = "${item.channel} · ${formatDuration(position)} / ${formatDuration(item.durationMs)}"
+        miniClock?.contentDescription = "${formatDuration(position)} / ${formatDuration(item.durationMs)}"
+        miniProgress?.let { if (item.durationMs > 0) it.progress = ((position.toDouble() / item.durationMs).coerceIn(0.0, 1.0) * it.max).toInt() }
+        miniToggle?.let { it.text = if (playback.playing) "Ⅱ" else "▶"; it.contentDescription = if (playback.playing) "Пауза" else "Слушать" }
+        rate?.text = speedLabel(playback.options.speedTenths)
     }
 
     override fun onDestroy() {
         if (::playback.isInitialized) playback.changed = null
         session.unregisterOnSharedPreferenceChangeListener(catalogListener)
-        unbindService(connection)
+        if (::playback.isInitialized) unbindService(connection)
         super.onDestroy()
     }
+
 }

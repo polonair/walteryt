@@ -40,4 +40,18 @@ class QueueTest {
         assertEquals(0L, rows[1].toHistory(2, true).positionMs)
         assertEquals(c, rows.last())
     }
+
+    @Test fun explicitPreviousAndNextSkipUnavailableItems() {
+        val recent = b.copy(videoId = "recent", section = Section.HISTORY, audioUri = "file:recent", heardMs = 30)
+        val old = b.copy(videoId = "old", section = Section.HISTORY, audioUri = "file:old", heardMs = 10)
+        val current = a.copy(audioUri = "file:current")
+        val pending = b.copy(videoId = "pending", section = Section.NEXT, audioUri = null)
+        val next = b.copy(videoId = "next", section = Section.NEXT, audioUri = "file:next")
+        val waiting = b.copy(videoId = "waiting", section = Section.NEXT, audioUri = "file:waiting", availability = Availability.WAITING)
+        val rows = listOf(old, current, pending, recent, waiting, next)
+        assertEquals("recent", rows.adjacentPlayable(false, Order.SHORTEST)?.videoId)
+        assertEquals("next", rows.adjacentPlayable(true, Order.SHORTEST)?.videoId)
+        assertNull(listOf(current, pending).adjacentPlayable(true, Order.SHORTEST))
+        assertNull(listOf(current, old).adjacentPlayable(false, Order.SHORTEST))
+    }
 }

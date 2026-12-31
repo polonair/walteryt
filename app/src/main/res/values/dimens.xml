@@ -1,0 +1,7 @@
+<resources>
+    <dimen name="walter_screen_gutter">16dp</dimen>
+    <dimen name="walter_control_minimum">48dp</dimen>
+    <dimen name="walter_row_art_width">88dp</dimen>
+    <dimen name="walter_row_art_height">56dp</dimen>
+    <dimen name="walter_corner_large">18dp</dimen>
+</resources>

@@ -1,0 +1,9 @@
+<resources>
+    <color name="walter_background">#0D171C</color>
+    <color name="walter_surface">#13252A</color>
+    <color name="walter_surface_active">#193B3A</color>
+    <color name="walter_mint">#72EFBD</color>
+    <color name="walter_text">#F5F7F7</color>
+    <color name="walter_muted">#9EAFB6</color>
+    <color name="walter_track">#344A4F</color>
+</resources>

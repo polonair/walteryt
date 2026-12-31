@@ -9,7 +9,11 @@ import com.google.android.gms.auth.api.identity.Identity
 import java.time.LocalDate
 import java.util.UUID
 
-class AccountPanel(private val activity: Activity, private val column: LinearLayout) {
+class AccountPanel(
+    private val activity: Activity,
+    private val column: LinearLayout,
+    private val onConnected: () -> Unit = {}
+) {
     private val prefs = activity.session
     private val client = Identity.getAuthorizationClient(activity)
     private val info = TextView(activity).also { column.addView(it) }
@@ -111,5 +115,6 @@ class AccountPanel(private val activity: Activity, private val column: LinearLay
         }
         edit.apply()
         activity.scheduleSync(true)
+        onConnected()
     }
 }
