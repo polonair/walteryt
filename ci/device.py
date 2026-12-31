@@ -59,6 +59,10 @@ def scroll_to(pattern, tap=False):
             time.sleep(.2)
     raise RuntimeError(("Could not scroll to", pattern))
 
+def open_queue_after_launch():
+    if "QueueActivity" not in shell("dumpsys", "activity", "top"):
+        scroll_to("Открыть очередь", tap=True)
+
 def assert_disabled_actions(*descriptions):
     symbols = {"Нравится": "♡", "Описание выпуска": "▤", "Комментарии": "▱"}
     missing = {}
@@ -178,9 +182,7 @@ if mode == "media":
     shell("wm", "size", "560x1280")
     shell("settings", "put", "system", "font_scale", "1.25")
     launch()
-    screen = find("Открыть очередь|Очередь")
-    if screen == "Открыть очередь":
-        click("Открыть очередь")
+    open_queue_after_launch()
     find("Доступно офлайн .*")
     capture("ui-queue-large-text")
     click("Сигнал маяка")
@@ -190,9 +192,7 @@ if mode == "media":
     shell("settings", "put", "system", "font_scale", "1.0")
     shell("wm", "size", "reset")
     launch()
-    screen = find("Открыть очередь|Очередь")
-    if screen == "Открыть очередь":
-        click("Открыть очередь")
+    open_queue_after_launch()
     find("1,3×")
     click("Слушать")
     time.sleep(3)
