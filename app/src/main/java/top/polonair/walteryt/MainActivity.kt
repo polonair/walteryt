@@ -55,6 +55,9 @@ class MainActivity : Activity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         val prefs = getSharedPreferences("app", MODE_PRIVATE)
+        val ciAccountPanel = BuildConfig.DEBUG && intent.getBooleanExtra("ci_account_panel", false)
+        if (ciAccountPanel) prefs.edit().putString("session", "ci-session")
+            .putString("channel", "offline-fixture").putString("email", "ci@example.test").apply()
         if (shouldOpenQueueOnLaunch(BuildConfig.DEBUG, prefs.contains("session"), intent.getBooleanExtra("show_settings", false))) {
             openQueue()
             return
@@ -96,7 +99,7 @@ class MainActivity : Activity() {
             isAllCaps = false
             setOnClickListener { openQueue() }
         })
-        if (!BuildConfig.DEBUG) accountPanel = AccountPanel(this, column, ::openQueue)
+        if (!BuildConfig.DEBUG || ciAccountPanel) accountPanel = AccountPanel(this, column, ::openQueue)
         if (intent.getBooleanExtra("show_settings", false) || BuildConfig.DEBUG) {
             val playbackButton = Button(this).apply {
                 text = "Настройки воспроизведения"

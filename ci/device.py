@@ -484,6 +484,17 @@ assert find("Первый запуск: .*") == first
 click("Проверить обновления")
 find("Нет доступных обновлений")
 if mode == "debug":
+    shell("am", "force-stop", pkg)
+    shell("am", "start", "-W", "-n", pkg + "/.MainActivity", "--ez", "show_settings", "true",
+          "--ez", "ci_account_panel", "true")
+    find("Выйти из YouTube")
+    click("Выйти из YouTube")
+    find("Войти в YouTube")
+    app_prefs = shell("run-as", pkg, "cat", "shared_prefs/app.xml")
+    assert 'name="session"' not in app_prefs and 'name="channel"' not in app_prefs, app_prefs
+    click("Проверить обновления")
+    find("Нет доступных обновлений")
+if mode == "debug":
     click("Открыть очередь")
     find(re.escape(streamed))
     find("Сортировка: Сначала длинные")
