@@ -56,7 +56,7 @@ class MainActivity : Activity() {
         super.onCreate(state)
         val prefs = getSharedPreferences("app", MODE_PRIVATE)
         val ciAccountPanel = BuildConfig.DEBUG && intent.getBooleanExtra("ci_account_panel", false)
-        if (ciAccountPanel) prefs.edit().putString("session", "ci-session")
+        if (ciAccountPanel) session.edit().putString("session", "ci-session")
             .putString("channel", "offline-fixture").putString("email", "ci@example.test").apply()
         if (BuildConfig.DEBUG && intent.getBooleanExtra("ci_open_queue", false)) {
             openQueue()
