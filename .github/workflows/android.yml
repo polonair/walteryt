@@ -26,14 +26,6 @@ jobs:
           ls "$ANDROID_HOME/platforms"
           ./gradlew :app:assembleDebug :app:testDebugUnitTest --stacktrace
           cat app/build/test-results/testDebugUnitTest/*.xml
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: checks
-          path: |
-            app/build/test-results
-            app/build/outputs/apk/debug/*.apk
-            ui-*.png
       - name: Prepare upgrade pair
         if: env.QUICK != 'true'
         run: |
@@ -54,6 +46,15 @@ jobs:
           api-level: 32
           arch: x86_64
           script: bash ci/emulator.sh debug
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: checks
+          path: |
+            app/build/test-results
+            app/build/outputs/apk/debug/*.apk
+            ui-*.png
+            ui-failure.xml
       - name: Check release contents
         if: env.QUICK != 'true' || startsWith(github.ref, 'refs/tags/v')
         run: |

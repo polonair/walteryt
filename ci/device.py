@@ -15,6 +15,10 @@ def shell(*args):
 def launch():
     shell("am", "start", "-W", "-n", pkg + "/.MainActivity")
 
+def capture(name):
+    with open(name + ".png", "wb") as file:
+        sp.run(["adb", "exec-out", "screencap", "-p"], stdout=file, check=True)
+
 def find(pattern, tap=False, timeout=45):
     end = time.monotonic() + timeout
     labels = []
@@ -39,14 +43,13 @@ def find(pattern, tap=False, timeout=45):
                     shell("input", "tap", *point)
                     return point
                 return match
-    raise RuntimeError((pattern, labels, shell("dumpsys", "activity", "top")[-300:]))
+    with open("ui-failure.xml", "w") as file:
+        file.write(shell("cat", "/sdcard/view.xml", "2>/dev/null || true"))
+    capture("ui-failure")
+    raise RuntimeError((pattern, labels, shell("dumpsys", "activity", "top")[-1000:]))
 
 def click(text):
     return find(text, True)
-
-def capture(name):
-    with open(name + ".png", "wb") as file:
-        sp.run(["adb", "exec-out", "screencap", "-p"], stdout=file, check=True)
 
 launch()
 if mode == "media":
