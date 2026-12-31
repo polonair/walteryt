@@ -1,0 +1,97 @@
+"""Verify app data and playback survive the preview.18 package upgrade."""
+import re
+import subprocess as sp
+import time
+import xml.etree.ElementTree as ET
+
+pkg = "top.polonair.walteryt"
+
+def shell(*args):
+    return sp.check_output(["adb", "shell", *args], text=True, timeout=30).strip()
+
+def launch():
+    shell("am", "start", "-W", "-n", pkg + "/.MainActivity")
+
+def find(pattern, tap=False, timeout=45):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        time.sleep(.5)
+        shell("uiautomator", "dump", "/sdcard/view.xml")
+        try:
+            root = ET.fromstring(shell("cat", "/sdcard/view.xml"))
+        except ET.ParseError:
+            continue
+        for node in reversed(list(root.iter("node"))):
+            for value in (node.get("text", ""), node.get("content-desc", "")):
+                if value and re.fullmatch(pattern, value, re.I) and node.get("enabled") == "true":
+                    if tap:
+                        x, y, a, b = map(int, re.findall(r"\d+", node.get("bounds")))
+                        point = (str((x + a) // 2), str((y + b) // 2))
+                        shell("input", "tap", *point)
+                    return value
+    raise RuntimeError((pattern, shell("cat", "/sdcard/view.xml 2>/dev/null || true")))
+
+def click(value):
+    return find(re.escape(value), True)
+
+def capture(name):
+    with open(name + ".png", "wb") as file:
+        sp.run(["adb", "exec-out", "screencap", "-p"], stdout=file, check=True)
+
+def time_seconds(stamp):
+    minutes, seconds = stamp.split(" / ", 1)[0].split(":")
+    return int(minutes) * 60 + int(seconds)
+
+assert "versionCode=18 " in shell("dumpsys", "package", pkg)
+find("Версия 0\\.1\\.2-preview\\.18 · Сборка 18")
+click("Открыть очередь")
+find("Сигнал маяка")
+click("Сначала короткие")
+find("Сначала длинные")
+click("Сигнал маяка")
+click("Гарнитура · перемотка")
+find("Гарнитура · выпуски")
+click("1.0×")
+click("1.2×")
+click("Готово")
+click("Слушать")
+time.sleep(7)
+click("Пауза")
+stamp = find(r"0:[0-9]{2} / 1:30")
+assert time_seconds(stamp) >= 5, stamp
+capture("preview18-player")
+click("К очереди")
+time.sleep(1)
+
+sp.run(["adb", "install", "-r", "Preview19.apk"], check=True)
+assert "versionCode=19 " in shell("dumpsys", "package", pkg)
+launch()
+find("Версия 0\\.1\\.2-preview\\.19 · Сборка 19")
+click("Открыть очередь")
+find("Далее")
+find("Сортировка: Сначала длинные")
+find("Открытие сезона")
+click("Сигнал маяка")
+find("Скорость воспроизведения")
+persisted = find(r"0:[0-9]{2} / 1:30")
+assert abs(time_seconds(persisted) - time_seconds(stamp)) <= 3, (stamp, persisted)
+capture("preview19-player")
+prefs = shell("run-as", pkg, "cat", "shared_prefs/queue.xml")
+assert re.search(r'<boolean name="offline-fixture\.skip" value="true"', prefs), prefs
+assert re.search(r'<int name="speed" value="12"', prefs), prefs
+assert re.search(r'<string name="offline-fixture">LONGEST</string>', prefs), prefs
+
+click("Продолжить")
+time.sleep(2)
+session = shell("dumpsys", "media_session")
+assert "Сигнал маяка" in session and "speed=1.2," in session, session[-4000:]
+shell("input", "keyevent", "KEYCODE_HOME")
+shell("cmd", "statusbar", "expand-notifications")
+time.sleep(1)
+capture("preview-upgrade-media")
+notice = shell("dumpsys", "notification", "--noredact")
+assert any(pkg in record and "android.mediaSession" in record and "Сигнал маяка" in record
+           for record in notice.split("NotificationRecord(")), "Missing upgraded media card"
+with open("preview-upgrade-media.txt", "w") as file:
+    file.write(session + "\n" + notice)
+print("Preview.18 data, playback settings, position, queue, and media card survived upgrade")
