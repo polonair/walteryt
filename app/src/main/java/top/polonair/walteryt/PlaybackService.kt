@@ -2,6 +2,9 @@ package top.polonair.walteryt
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.database.sqlite.SQLiteBusyException
+import android.database.sqlite.SQLiteDatabaseLockedException
+import android.database.sqlite.SQLiteException
 import android.os.Binder
 import android.os.IBinder
 import android.os.SystemClock
@@ -21,6 +24,20 @@ class PlaybackService : MediaSessionService() {
     private lateinit var db: Library
     private lateinit var session: MediaSession
     private val artwork by lazy { SessionArtwork(applicationContext) }
+
+    private suspend fun <T> retryDatabaseContention(operation: suspend () -> T): T {
+        var attempt = 0
+        while (true) {
+            try {
+                return operation()
+            } catch (error: SQLiteException) {
+                val busy = error is SQLiteBusyException || error is SQLiteDatabaseLockedException
+                if (!busy || attempt >= 5) throw error
+                delay(100L * (1 shl attempt))
+                attempt++
+            }
+        }
+    }
 
     private fun metadata(item: Episode) = MediaMetadata.Builder()
         .setTitle(item.title).setArtist(item.channel).setArtworkUri(artwork.uri(item)).build()
@@ -134,10 +151,10 @@ class PlaybackService : MediaSessionService() {
             }
         })
         scope.launch {
-            val account: Account? = prepareCatalog(db, this@PlaybackService)
+            val account: Account? = retryDatabaseContention { prepareCatalog(db, this@PlaybackService) }
             if (account != null) {
                 user = account.id
-                rows = db.readReserve(this@PlaybackService, user)
+                rows = retryDatabaseContention { db.readReserve(this@PlaybackService, user) }
                 order = Order.entries.firstOrNull { it.name == prefs.getString(user, null) } ?: Order.SHORTEST
                 val speed = prefs.getInt("speed", prefs.getInt("$user.speed", 10))
                 if (!prefs.contains("speed")) prefs.edit().putInt("speed", speed).apply()
