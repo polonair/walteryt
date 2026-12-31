@@ -383,7 +383,6 @@ class QueueActivity : ComponentActivity() {
             setTextColor(WalterUi.mint)
         }
         rate = speed
-        content.addView(speed)
         val play = icon(if (playback.playing) "Ⅱ" else "▶", if (playback.playing) "Пауза" else "Продолжить") { playback.toggle(); refresh() }.apply {
             textSize = 23f
             setTextColor(WalterUi.mint)
@@ -397,6 +396,7 @@ class QueueActivity : ComponentActivity() {
                 addView(play)
             })
         } else {
+            content.addView(speed)
             content.addView(play)
             panel.addView(content)
         }
