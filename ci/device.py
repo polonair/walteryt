@@ -518,6 +518,9 @@ if mode == "debug":
     assert 'name="session"' not in session_prefs and 'name="channel"' not in session_prefs, session_prefs
     click("Проверить обновления")
     find("Нет доступных обновлений")
+    shell("am", "force-stop", pkg)
+    launch()
+    find("Открыть очередь")
 if mode == "debug":
     click("Открыть очередь")
     find(re.escape(streamed))
