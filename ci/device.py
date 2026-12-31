@@ -405,8 +405,7 @@ if mode == "debug":
             click("Открыть очередь")
         # Media-next selected and paused this short episode above; choose a different
         # ready episode here to verify that manual selection starts playback.
-        click("Радионочь")
-        find("Пауза")
+        scroll_to("Радионочь", tap=True)
         pause_media()
         click("Очередь")
         click("Настройки")
