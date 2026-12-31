@@ -2,7 +2,6 @@ package top.polonair.walteryt
 
 import android.app.PendingIntent
 import android.content.Intent
-import android.database.sqlite.SQLiteBusyException
 import android.database.sqlite.SQLiteDatabaseLockedException
 import android.database.sqlite.SQLiteException
 import android.os.Binder
@@ -31,8 +30,7 @@ class PlaybackService : MediaSessionService() {
             try {
                 return operation()
             } catch (error: SQLiteException) {
-                val busy = error is SQLiteBusyException || error is SQLiteDatabaseLockedException
-                if (!busy || attempt >= 5) throw error
+                if (error !is SQLiteDatabaseLockedException || attempt >= 5) throw error
                 delay(100L * (1 shl attempt))
                 attempt++
             }
