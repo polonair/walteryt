@@ -569,20 +569,57 @@ class QueueActivity : ComponentActivity() {
             it.contentDescription = "Доступно офлайн ${value.substringAfter("· ")}"
         }
         scrub?.let { seek ->
-            if (!seek.isPressed && item.durationMs > 0) seek.progress = ((position.toDouble() / item.durationMs).coerceIn(0.0, 1.0) * seek.max).toInt()
+            if (!seek.isPressed && item.durationMs > 0) {
+                val value = ((position.toDouble() / item.durationMs).coerceIn(0.0, 1.0) * seek.max).toInt()
+                if (seek.progress != value) seek.progress = value
+            }
         }
-        currentProgress?.let { if (item.durationMs > 0) it.progress = ((position.toDouble() / item.durationMs).coerceIn(0.0, 1.0) * it.max).toInt() }
-        currentPercent?.let { if (item.durationMs > 0) it.text = "${(position.toDouble() / item.durationMs).coerceIn(0.0, 1.0).times(100).toInt()} %" }
+        currentProgress?.let {
+            if (item.durationMs > 0) {
+                val value = ((position.toDouble() / item.durationMs).coerceIn(0.0, 1.0) * it.max).toInt()
+                if (it.progress != value) it.progress = value
+            }
+        }
+        currentPercent?.let {
+            if (item.durationMs > 0) {
+                val value = "${(position.toDouble() / item.durationMs).coerceIn(0.0, 1.0).times(100).toInt()} %"
+                if (it.text.toString() != value) it.text = value
+            }
+        }
         clock?.let {
-            it.text = formatDuration(position)
-            it.contentDescription = "${formatDuration(position)} / ${formatDuration(item.durationMs)}"
+            val value = formatDuration(position)
+            val description = "$value / ${formatDuration(item.durationMs)}"
+            if (it.text.toString() != value) it.text = value
+            if (it.contentDescription != description) it.contentDescription = description
         }
-        toggle?.let { it.text = if (playback.playing) "Ⅱ" else "▶"; it.contentDescription = if (playback.playing) "Пауза" else "Слушать" }
-        miniClock?.text = "${item.channel} · ${formatDuration(position)} / ${formatDuration(item.durationMs)}"
-        miniClock?.contentDescription = "${formatDuration(position)} / ${formatDuration(item.durationMs)}"
-        miniProgress?.let { if (item.durationMs > 0) it.progress = ((position.toDouble() / item.durationMs).coerceIn(0.0, 1.0) * it.max).toInt() }
-        miniToggle?.let { it.text = if (playback.playing) "Ⅱ" else "▶"; it.contentDescription = if (playback.playing) "Пауза" else "Слушать" }
-        rate?.text = speedLabel(playback.options.speedTenths)
+        toggle?.let {
+            val value = if (playback.playing) "Ⅱ" else "▶"
+            val description = if (playback.playing) "Пауза" else "Слушать"
+            if (it.text.toString() != value) it.text = value
+            if (it.contentDescription != description) it.contentDescription = description
+        }
+        miniClock?.let {
+            val value = "${item.channel} · ${formatDuration(position)} / ${formatDuration(item.durationMs)}"
+            val description = "${formatDuration(position)} / ${formatDuration(item.durationMs)}"
+            if (it.text.toString() != value) it.text = value
+            if (it.contentDescription != description) it.contentDescription = description
+        }
+        miniProgress?.let {
+            if (item.durationMs > 0) {
+                val value = ((position.toDouble() / item.durationMs).coerceIn(0.0, 1.0) * it.max).toInt()
+                if (it.progress != value) it.progress = value
+            }
+        }
+        miniToggle?.let {
+            val value = if (playback.playing) "Ⅱ" else "▶"
+            val description = if (playback.playing) "Пауза" else "Слушать"
+            if (it.text.toString() != value) it.text = value
+            if (it.contentDescription != description) it.contentDescription = description
+        }
+        rate?.let {
+            val value = speedLabel(playback.options.speedTenths)
+            if (it.text.toString() != value) it.text = value
+        }
     }
 
     override fun onDestroy() {
