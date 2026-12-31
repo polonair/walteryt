@@ -67,6 +67,16 @@ def assert_disabled_actions(*descriptions):
         node = next((item for item in nodes if item.get("content-desc") == description), None)
         assert node is not None and node.get("enabled") == "false", (description, "is not disabled")
 
+def visible_bounds(pattern):
+    shell("rm", "-f", "/sdcard/view.xml")
+    shell("uiautomator", "dump", "/sdcard/view.xml")
+    root = ET.fromstring(shell("cat", "/sdcard/view.xml 2>/dev/null || true"))
+    for node in reversed(list(root.iter("node"))):
+        value = node.get("text", "")
+        if value and re.fullmatch(pattern, value, re.I) and node.get("enabled") == "true":
+            return tuple(map(int, re.findall(r"\d+", node.get("bounds"))))
+    raise RuntimeError(("No visible bounds for", pattern))
+
 def find(pattern, tap=False, timeout=45):
     end = time.monotonic() + timeout
     labels = []
@@ -226,12 +236,17 @@ if mode == "debug":
     click("Открыть очередь")
     find("Доступно офлайн .*")
     capture("ui-queue")
+    scroll_to("Длинный разговор.*")
+    before_player = visible_bounds("Длинный разговор.*")
     click("Сигнал маяка")
     find("Скорость воспроизведения")
     assert_disabled_actions("Нравится", "Описание выпуска", "Комментарии")
     capture("ui-player")
     click("Очередь")
     find("Далее")
+    find("Длинный разговор.*")
+    after_player = visible_bounds("Длинный разговор.*")
+    assert before_player == after_player, (before_player, after_player)
     shell("wm", "size", "560x1280")
     shell("settings", "put", "system", "font_scale", "1.25")
     shell("am", "force-stop", pkg)
@@ -312,6 +327,7 @@ if mode == "debug":
         click("Гарнитура · выпуски")
         click("Открыть очередь")
         click("Сортировка: Сначала короткие")
+        find("Сначала короткие")
         shell("input", "keyevent", "KEYCODE_BACK")
         find("Сортировка: Сначала короткие")
         click("Сортировка: Сначала короткие")
