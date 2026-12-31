@@ -13,8 +13,7 @@ internal suspend fun prepareCatalog(db: Library, context: android.content.Contex
             "Поезда после полуночи", "Полевые записи", "Шум северного леса", "Три способа увидеть больше",
             "Медленный маршрут домой", "Наблюдения за звёздами", "Письма из маленького города",
             "Как меняется берег", "Один день на маяке", "Слова и их история", "Записки путешественника"
-        ).toMutableList()
-        if (java.io.File(context.filesDir, "ci-transfer").exists()) titles.add(4, "Тест загрузки")
+        ).toMutableList().apply { add(4, "Тест загрузки") }
         dao.add(titles.mapIndexed { i, title ->
             Episode(account.id, "episode-$i", title, "Радиолаборатория", i.toLong(), if (i <= 5) 90000 else (15 + i) * 1000L,
                 when (i) {
