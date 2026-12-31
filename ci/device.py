@@ -13,6 +13,17 @@ last_point = None
 def shell(*args):
     return sp.check_output(["adb", "shell", *args], text=True, timeout=30).strip()
 
+def display_size():
+    return tuple(map(int, re.findall(r"(\d+)x(\d+)", shell("wm", "size"))[-1]))
+
+def on_screen(node, width, height):
+    try:
+        left, top, right, bottom = map(int, re.findall(r"\d+", node.get("bounds", "")))
+    except ValueError:
+        return False
+    center_x, center_y = (left + right) // 2, (top + bottom) // 2
+    return right > left and bottom > top and 0 <= center_x < width and 0 <= center_y < height
+
 def launch(open_queue=False):
     shell("am", "start", "-W", "-n", pkg + "/.MainActivity")
     if open_queue:
@@ -29,16 +40,19 @@ def visible(pattern):
         root = ET.fromstring(shell("cat", "/sdcard/view.xml 2>/dev/null || true"))
     except ET.ParseError:
         return None
+    width, height = display_size()
     nodes = list(reversed(list(root.iter("node"))))
     wait_button = next((node for node in nodes
                         if node.get("text", "").casefold() in {"wait", "ожидать"}
-                        and node.get("enabled") == "true"), None)
+                        and node.get("enabled") == "true" and on_screen(node, width, height)), None)
     if wait_button is not None:
         x, y, a, b = map(int, re.findall(r"\d+", wait_button.get("bounds")))
         shell("input", "tap", str((x+a)//2), str((y+b)//2))
         time.sleep(2)
         return None
     for node in nodes:
+        if not on_screen(node, width, height):
+            continue
         for value in (node.get("text", ""), node.get("content-desc", "")):
             if value and re.fullmatch(pattern, value, re.I) and node.get("enabled") == "true":
                 return node
@@ -109,9 +123,10 @@ def visible_bounds(pattern):
     shell("rm", "-f", "/sdcard/view.xml")
     shell("uiautomator", "dump", "/sdcard/view.xml")
     root = ET.fromstring(shell("cat", "/sdcard/view.xml 2>/dev/null || true"))
+    width, height = display_size()
     for node in reversed(list(root.iter("node"))):
         value = node.get("text", "")
-        if value and re.fullmatch(pattern, value, re.I) and node.get("enabled") == "true":
+        if value and re.fullmatch(pattern, value, re.I) and node.get("enabled") == "true" and on_screen(node, width, height):
             return tuple(map(int, re.findall(r"\d+", node.get("bounds"))))
     raise RuntimeError(("No visible bounds for", pattern))
 
@@ -128,16 +143,19 @@ def find(pattern, tap=False, timeout=45):
         except ET.ParseError:
             continue
         labels = []
+        width, height = display_size()
         nodes = list(reversed(list(root.iter("node"))))
         wait_button = next((node for node in nodes
                             if node.get("text", "").casefold() in {"wait", "ожидать"}
-                            and node.get("enabled") == "true"), None)
+                            and node.get("enabled") == "true" and on_screen(node, width, height)), None)
         if wait_button is not None:
             x, y, a, b = map(int, re.findall(r"\d+", wait_button.get("bounds")))
             shell("input", "tap", str((x+a)//2), str((y+b)//2))
             time.sleep(2)
             continue
         for node in nodes:
+            if not on_screen(node, width, height):
+                continue
             candidates = [node.get("text", ""), node.get("content-desc", "")]
             labels.extend(value for value in candidates if value)
             match = next((value for value in candidates if value and re.fullmatch(pattern, value, re.I)), None)
