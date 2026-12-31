@@ -60,7 +60,9 @@ def scroll_to(pattern, tap=False):
     raise RuntimeError(("Could not scroll to", pattern))
 
 def open_queue_after_launch():
-    if "QueueActivity" not in shell("dumpsys", "activity", "top"):
+    top = shell("dumpsys", "activity", "top")
+    current = re.search(r"(?m)^ACTIVITY\s+(\S+)", top)
+    if current is None or "/.QueueActivity" not in current.group(1):
         scroll_to("Открыть очередь", tap=True)
 
 def assert_disabled_actions(*descriptions):

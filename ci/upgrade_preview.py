@@ -9,10 +9,13 @@ pkg = "top.polonair.walteryt"
 def shell(*args):
     return sp.check_output(["adb", "shell", *args], text=True, timeout=30).strip()
 
-def launch():
+def launch(show_settings=False):
     shell("am", "force-stop", pkg)
     shell("input", "keyevent", "KEYCODE_HOME")
-    result = shell("am", "start", "-W", "-n", pkg + "/.MainActivity")
+    args = ["am", "start", "-W", "-n", pkg + "/.MainActivity"]
+    if show_settings:
+        args.extend(["--ez", "show_settings", "true"])
+    result = shell(*args)
     print("Explicit launch:", result, flush=True)
     time.sleep(2)
     top = shell("dumpsys", "activity", "top")
@@ -94,9 +97,12 @@ time.sleep(1)
 
 sp.run(["adb", "install", "-r", "Preview19.apk"], check=True)
 assert "versionCode=19 " in shell("dumpsys", "package", pkg)
-launch()
+launch(show_settings=True)
 find("Версия 0\\.1\\.2-preview\\.19 · Сборка 19")
-click("Открыть очередь")
+launch()
+screen = find("Открыть очередь|Далее")
+if screen == "Открыть очередь":
+    click("Открыть очередь")
 find("Далее")
 find("Сортировка: Сначала длинные")
 find("Открытие сезона")
