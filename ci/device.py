@@ -367,7 +367,7 @@ if mode == "debug":
     else:
         raise RuntimeError("Audio was not committed")
     audio.terminate()
-    shell("input", "keyevent", "BACK")
+    click("Настройки")
     click("Проверить обновления")
     find("Не удалось получить обновление.*")
     server = sp.Popen([sys.executable, "-m", "http.server", "8765", "--directory", "site"])
