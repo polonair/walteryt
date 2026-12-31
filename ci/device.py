@@ -322,6 +322,10 @@ if mode == "debug":
     click("Открыть очередь")
     find(re.escape(streamed))
     find("Сортировка: Сначала длинные")
+    width, height = map(int, re.findall(r"(\d+)x(\d+)", shell("wm", "size"))[-1])
+    for _ in range(6):
+        shell("input", "swipe", str(width//2), str(height//8), str(width//2), str(height*7//8), "250")
+        time.sleep(.3)
     click("Тест загрузки")
     find("1,2×")
     print(shell("run-as", pkg, "ls", "-l", part), flush=True)
