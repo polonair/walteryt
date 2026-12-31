@@ -11,9 +11,9 @@ def shell(*args):
 
 def launch():
     shell("am", "force-stop", pkg)
-    shell("am", "start", "-S", "-W", "-n", pkg + "/.MainActivity")
-    if pkg not in shell("dumpsys", "activity", "top"):
-        shell("monkey", "-p", pkg, "-c", "android.intent.category.LAUNCHER", "1")
+    shell("input", "keyevent", "KEYCODE_HOME")
+    print(shell("monkey", "-p", pkg, "-c", "android.intent.category.LAUNCHER", "1"), flush=True)
+    time.sleep(2)
 
 def find(pattern, tap=False, timeout=45):
     deadline = time.monotonic() + timeout
