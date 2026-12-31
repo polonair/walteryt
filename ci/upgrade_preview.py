@@ -34,6 +34,14 @@ def find(pattern, tap=False, timeout=45):
 def click(value):
     return find(re.escape(value), True)
 
+def seek_to_fraction(description, fraction):
+    shell("uiautomator", "dump", "/sdcard/view.xml")
+    root = ET.fromstring(shell("cat", "/sdcard/view.xml"))
+    node = next(item for item in root.iter("node") if item.get("content-desc") == description)
+    left, top, right, bottom = map(int, re.findall(r"\d+", node.get("bounds")))
+    y = str((top + bottom) // 2)
+    shell("input", "swipe", str(left + 8), y, str(left + int((right - left) * fraction)), y, "300")
+
 def capture(name):
     with open(name + ".png", "wb") as file:
         sp.run(["adb", "exec-out", "screencap", "-p"], stdout=file, check=True)
@@ -55,11 +63,9 @@ find("Гарнитура · выпуски")
 click("1.0×")
 click("1.2×")
 click("Готово")
-click("Слушать")
-time.sleep(7)
-click("Пауза")
+seek_to_fraction("Позиция воспроизведения", .6)
 stamp = find(r"0:[0-9]{2} / 1:30")
-assert time_seconds(stamp) >= 5, stamp
+assert time_seconds(stamp) >= 40, stamp
 capture("preview18-player")
 click("К очереди")
 time.sleep(1)
