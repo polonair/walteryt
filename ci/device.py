@@ -160,7 +160,10 @@ if mode == "media":
     shell("wm", "size", "560x1280")
     shell("settings", "put", "system", "font_scale", "1.25")
     launch()
-    click("Открыть очередь")
+    shell("input", "keyevent", "KEYCODE_BACK")
+    screen = find("Открыть очередь|Очередь")
+    if screen == "Открыть очередь":
+        click("Открыть очередь")
     find("Доступно офлайн .*")
     capture("ui-queue-large-text")
     click("Сигнал маяка")
@@ -170,7 +173,10 @@ if mode == "media":
     shell("settings", "put", "system", "font_scale", "1.0")
     shell("wm", "size", "reset")
     launch()
-    click("Открыть очередь")
+    shell("input", "keyevent", "KEYCODE_BACK")
+    screen = find("Открыть очередь|Очередь")
+    if screen == "Открыть очередь":
+        click("Открыть очередь")
     find("1,3×")
     click("Слушать")
     time.sleep(3)
