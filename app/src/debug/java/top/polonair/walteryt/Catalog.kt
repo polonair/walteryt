@@ -15,7 +15,12 @@ internal suspend fun prepareCatalog(db: Library, context: android.content.Contex
             "Как меняется берег", "Один день на маяке", "Слова и их история", "Записки путешественника"
         ).toMutableList().apply { add(4, "Тест загрузки") }
         dao.add(titles.mapIndexed { i, title ->
-            Episode(account.id, if (i == 1) "0123456789a" else "episode-$i", title, "Радиолаборатория", i.toLong(), if (i <= 5) 90000 else (15 + i) * 1000L,
+            val id = when (i) {
+                1 -> "0123456789a"
+                2 -> "night000001"
+                else -> "episode-$i"
+            }
+            Episode(account.id, id, title, "Радиолаборатория", i.toLong(), if (i <= 5) 90000 else (15 + i) * 1000L,
                 when (i) {
                     0 -> Section.HISTORY
                     1 -> Section.CURRENT

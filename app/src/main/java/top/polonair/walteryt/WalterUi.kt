@@ -51,6 +51,7 @@ internal object EpisodeArtworkCache {
         }
         worker.execute {
             val bitmap = runCatching { load(context, id) }.getOrNull()
+            if (BuildConfig.DEBUG) android.util.Log.d("WalterArtwork", if (bitmap == null) "Unavailable $id" else "Loaded $id")
             if (bitmap != null) memory.put(id, bitmap)
             view.post {
                 if (artworkResponseMatches(view.tag as? String, id) && bitmap != null) {
@@ -64,7 +65,10 @@ internal object EpisodeArtworkCache {
     private fun load(context: Context, id: String): android.graphics.Bitmap? {
         val directory = File(context.cacheDir, "episode-artwork").apply { mkdirs() }
         val file = File(directory, "$id.jpg")
-        if (file.exists()) android.graphics.BitmapFactory.decodeFile(file.path)?.let { return it }
+        if (file.exists()) android.graphics.BitmapFactory.decodeFile(file.path)?.let {
+            if (BuildConfig.DEBUG) android.util.Log.d("WalterArtwork", "Disk cache hit $id")
+            return it
+        }
         val connection = URL("https://i.ytimg.com/vi/$id/mqdefault.jpg").openConnection() as HttpsURLConnection
         try {
             connection.connectTimeout = 4000

@@ -165,6 +165,13 @@ launch()
 if mode == "media":
     click("Открыть очередь")
     find("Доступно офлайн .*")
+    for _ in range(20):
+        artwork_log = shell("logcat", "-d", "-s", "WalterArtwork:D")
+        if "Disk cache hit 0123456789a" in artwork_log and "Unavailable night000001" in artwork_log:
+            break
+        time.sleep(.5)
+    assert "Disk cache hit 0123456789a" in artwork_log, artwork_log[-2000:]
+    assert "Unavailable night000001" in artwork_log, artwork_log[-2000:]
     capture("ui-queue")
     click("Сейчас воспроизводится")
     find("Скорость воспроизведения")
