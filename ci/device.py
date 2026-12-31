@@ -31,7 +31,16 @@ def find(pattern, tap=False, timeout=45):
         except ET.ParseError:
             continue
         labels = []
-        for node in reversed(list(root.iter("node"))):
+        nodes = list(reversed(list(root.iter("node"))))
+        wait_button = next((node for node in nodes
+                            if node.get("text", "").casefold() in {"wait", "ожидать"}
+                            and node.get("enabled") == "true"), None)
+        if wait_button is not None:
+            x, y, a, b = map(int, re.findall(r"\d+", wait_button.get("bounds")))
+            shell("input", "tap", str((x+a)//2), str((y+b)//2))
+            time.sleep(2)
+            continue
+        for node in nodes:
             candidates = [node.get("text", ""), node.get("content-desc", "")]
             labels.extend(value for value in candidates if value)
             match = next((value for value in candidates if value and re.fullmatch(pattern, value, re.I)), None)
