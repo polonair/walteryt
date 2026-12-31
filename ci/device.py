@@ -8,6 +8,7 @@ import xml.etree.ElementTree as ET
 
 pkg = "top.polonair.walteryt"
 mode = sys.argv[1]
+last_point = None
 
 def shell(*args):
     return sp.check_output(["adb", "shell", *args], text=True, timeout=30).strip()
@@ -78,6 +79,7 @@ def visible_bounds(pattern):
     raise RuntimeError(("No visible bounds for", pattern))
 
 def find(pattern, tap=False, timeout=45):
+    global last_point
     end = time.monotonic() + timeout
     labels = []
     while time.monotonic() < end:
@@ -104,11 +106,11 @@ def find(pattern, tap=False, timeout=45):
             match = next((value for value in candidates if value and re.fullmatch(pattern, value, re.I)), None)
             if match is not None and node.get("enabled") == "true":
                 print("Found", match, flush=True)
+                x, y, a, b = map(int, re.findall(r"\d+", node.get("bounds")))
+                last_point = (str((x+a)//2), str((y+b)//2))
                 if tap:
-                    x, y, a, b = map(int, re.findall(r"\d+", node.get("bounds")))
-                    point = (str((x+a)//2), str((y+b)//2))
-                    shell("input", "tap", *point)
-                    return point
+                    shell("input", "tap", *last_point)
+                    return last_point
                 return match
     with open("ui-failure.xml", "w") as file:
         file.write(shell("cat", "/sdcard/view.xml", "2>/dev/null || true"))
@@ -117,6 +119,11 @@ def find(pattern, tap=False, timeout=45):
 
 def click(text):
     return find(text, True)
+
+def tap_last():
+    if last_point is None:
+        raise RuntimeError("No previously found UI point")
+    shell("input", "tap", *last_point)
 
 launch()
 if mode == "media":
@@ -403,7 +410,7 @@ if mode == "debug":
     find("Слушать")
     click("Слушать")
     find("Пауза")
-    click("Пауза")
+    tap_last()
     find("Слушать")
     scroll_to("Тест загрузки", tap=True)
     find("1,2×")
