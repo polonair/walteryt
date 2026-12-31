@@ -412,7 +412,8 @@ if mode == "debug":
     find("Пауза")
     tap_last()
     find("Слушать")
-    scroll_to("Тест загрузки", tap=True)
+    assert shell("run-as", pkg, "test", "-f", part) == "", "Downloaded fixture was not preserved by update"
+    scroll_to("Сигнал маяка", tap=True)
     find("1,2×")
     print(shell("run-as", pkg, "ls", "-l", part), flush=True)
 print("A -> B verified, first launch preserved")
