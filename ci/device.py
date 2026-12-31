@@ -13,8 +13,11 @@ last_point = None
 def shell(*args):
     return sp.check_output(["adb", "shell", *args], text=True, timeout=30).strip()
 
-def launch():
-    shell("am", "start", "-W", "-n", pkg + "/.MainActivity")
+def launch(open_queue=False):
+    args = ["am", "start", "-W", "-n", pkg + "/.MainActivity"]
+    if open_queue:
+        args.extend(["--ez", "ci_open_queue", "true"])
+    shell(*args)
 
 def capture(name):
     with open(name + ".png", "wb") as file:
@@ -227,7 +230,7 @@ if mode == "media":
     shell("am", "force-stop", pkg)
     shell("wm", "size", "560x1280")
     shell("settings", "put", "system", "font_scale", "1.25")
-    launch()
+    launch(open_queue=True)
     open_queue_after_launch()
     find("Доступно офлайн .*")
     capture("ui-queue-large-text")
@@ -237,7 +240,7 @@ if mode == "media":
     shell("am", "force-stop", pkg)
     shell("settings", "put", "system", "font_scale", "1.0")
     shell("wm", "size", "reset")
-    launch()
+    launch(open_queue=True)
     open_queue_after_launch()
     find("1,3×")
     click("Слушать")
