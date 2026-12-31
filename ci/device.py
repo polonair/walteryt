@@ -348,7 +348,7 @@ if mode == "debug":
     shell("settings", "put", "system", "font_scale", "1.25")
     shell("am", "force-stop", pkg)
     launch()
-    click("Открыть очередь")
+    scroll_to("Открыть очередь", tap=True)
     find("Доступно офлайн .*")
     capture("ui-queue-large-text")
     scroll_to("Длинный разговор.*")
