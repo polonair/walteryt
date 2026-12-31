@@ -14,10 +14,12 @@ def shell(*args):
     return sp.check_output(["adb", "shell", *args], text=True, timeout=30).strip()
 
 def launch(open_queue=False):
-    args = ["am", "start", "-W", "-n", pkg + "/.MainActivity"]
+    component = ".QueueActivity" if open_queue else ".MainActivity"
+    args = ["am", "start", "-W", "-n", pkg + "/" + component]
     if open_queue:
-        args.extend(["--ez", "ci_open_queue", "true"])
-    shell(*args)
+        args[2:2] = ["-S", "-f", "0x10008000"]
+    result = shell(*args)
+    print("Explicit launch:", result, flush=True)
 
 def capture(name):
     with open(name + ".png", "wb") as file:
@@ -64,6 +66,11 @@ def scroll_to(pattern, tap=False):
 
 def open_queue_after_launch():
     if visible("Очередь") is None:
+        shell("uiautomator", "dump", "/sdcard/view.xml")
+        xml = shell("cat", "/sdcard/view.xml 2>/dev/null || true")
+        with open("ui-open-queue-failure.xml", "w") as file:
+            file.write(xml)
+        capture("ui-open-queue-failure")
         scroll_to("Открыть очередь", tap=True)
 
 def assert_disabled_actions(*descriptions):
