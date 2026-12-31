@@ -14,12 +14,9 @@ def shell(*args):
     return sp.check_output(["adb", "shell", *args], text=True, timeout=30).strip()
 
 def launch(open_queue=False):
-    component = ".QueueActivity" if open_queue else ".MainActivity"
-    args = ["am", "start", "-W", "-n", pkg + "/" + component]
+    shell("am", "start", "-W", "-n", pkg + "/.MainActivity")
     if open_queue:
-        args[2:2] = ["-S", "-f", "0x10008000"]
-    result = shell(*args)
-    print("Explicit launch:", result, flush=True)
+        click("Открыть очередь")
 
 def capture(name):
     with open(name + ".png", "wb") as file:

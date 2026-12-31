@@ -21,10 +21,8 @@ def launch(show_settings=False, open_queue=False):
     time.sleep(2)
 
 def launch_queue():
-    shell("am", "force-stop", pkg)
-    result = shell("am", "start", "-S", "-W", "-f", "0x10008000", "-n", pkg + "/.QueueActivity")
-    print("Explicit queue launch:", result, flush=True)
-    time.sleep(2)
+    launch()
+    click("Открыть очередь")
 
 def find(pattern, tap=False, timeout=45):
     deadline = time.monotonic() + timeout
