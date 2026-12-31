@@ -1,5 +1,6 @@
 """Drive the installed app from outside its process, including the system installer."""
 import atexit
+import base64
 import re
 import subprocess as sp
 import sys
@@ -151,6 +152,15 @@ def tap_last():
         raise RuntimeError("No previously found UI point")
     shell("input", "tap", *last_point)
 
+if mode == "media":
+    shell("cmd", "connectivity", "airplane-mode", "enable")
+    assert shell("settings", "get", "global", "airplane_mode_on") == "1"
+    with open("ci/test-cover.png", "rb") as file:
+        encoded = base64.b64encode(file.read()).decode("ascii")
+    shell("run-as", pkg, "sh", "-c",
+          "mkdir -p cache/episode-artwork && printf '%s' '" + encoded +
+          "' | base64 -d > cache/episode-artwork/0123456789a.jpg")
+
 launch()
 if mode == "media":
     click("Открыть очередь")
@@ -168,6 +178,14 @@ if mode == "media":
     click(r"\+0\.1")
     click("Готово")
     find("1,3×")
+    click("Таймер сна")
+    click("До конца выпуска")
+    click("Таймер сна")
+    click("Выключить")
+    click("Следующий выпуск")
+    find("Как устроена память")
+    click("Предыдущий выпуск")
+    find("Сигнал маяка")
     click("Очередь")
     find("Далее")
     click("Настройки")
@@ -244,7 +262,7 @@ if mode == "media":
     if find("Открыть очередь|Слушать") == "Открыть очередь":
         click("Открыть очередь")
     find("Слушать")
-    click("Ночная смена")
+    scroll_to("Ночная смена", tap=True)
     time.sleep(2)
     playback_state(3)
     dump = shell("dumpsys", "media_session")
