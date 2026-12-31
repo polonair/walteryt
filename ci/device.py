@@ -361,6 +361,9 @@ if mode == "debug":
     try:
         assert shell("settings", "get", "global", "airplane_mode_on") == "1"
         click("Открыть очередь")
+        scroll_to("Сигнал маяка", tap=True)
+        pause_media()
+        scroll_to("Сигнал маяка", tap=True)
         toggle = click("Слушать")
         time.sleep(1)
         shell("input", "keyevent", "KEYCODE_SLEEP")
