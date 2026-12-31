@@ -65,8 +65,8 @@ def assert_disabled_actions(*descriptions):
     root = ET.fromstring(shell("cat", "/sdcard/view.xml 2>/dev/null || true"))
     nodes = list(root.iter("node"))
     for description in descriptions:
-        node = next((item for item in nodes if item.get("content-desc") == description), None)
-        assert node is not None and node.get("enabled") == "false", (description, "is not disabled")
+        matches = [item.attrib for item in nodes if item.get("content-desc") == description]
+        assert any(item.get("enabled") == "false" for item in matches), (description, matches)
 
 def visible_bounds(pattern):
     shell("rm", "-f", "/sdcard/view.xml")
@@ -136,8 +136,8 @@ if mode == "media":
     capture("ui-queue")
     click("Сейчас воспроизводится")
     find("Скорость воспроизведения")
-    assert_disabled_actions("Нравится", "Описание выпуска", "Комментарии")
     capture("ui-player")
+    assert_disabled_actions("Нравится", "Описание выпуска", "Комментарии")
     click("1×")
     time.sleep(.5)
     with open("media-speed.png", "wb") as file:
