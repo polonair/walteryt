@@ -178,7 +178,6 @@ if mode == "media":
     shell("wm", "size", "560x1280")
     shell("settings", "put", "system", "font_scale", "1.25")
     launch()
-    shell("input", "keyevent", "KEYCODE_BACK")
     screen = find("Открыть очередь|Очередь")
     if screen == "Открыть очередь":
         click("Открыть очередь")
@@ -191,7 +190,6 @@ if mode == "media":
     shell("settings", "put", "system", "font_scale", "1.0")
     shell("wm", "size", "reset")
     launch()
-    shell("input", "keyevent", "KEYCODE_BACK")
     screen = find("Открыть очередь|Очередь")
     if screen == "Открыть очередь":
         click("Открыть очередь")
@@ -358,7 +356,9 @@ if mode == "debug":
         screen = find("Открыть очередь|Очередь")
         if screen == "Открыть очередь":
             click("Открыть очередь")
-        click("Как устроена память")
+        # Media-next selected and paused this short episode above; choose a different
+        # ready episode here to verify that manual selection starts playback.
+        click("Радионочь")
         find("Пауза")
         click("Очередь")
         click("Настройки")
