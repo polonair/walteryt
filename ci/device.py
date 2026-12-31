@@ -242,6 +242,8 @@ if mode == "debug":
         shell("input", "keyevent", "KEYCODE_MEDIA_PAUSE")
         shell("input", "keyevent", "KEYCODE_WAKEUP")
         shell("wm", "dismiss-keyguard")
+        launch()
+        click("Открыть очередь")
         click("Ночная смена")
         find("Слушать")
         click("Очередь")
