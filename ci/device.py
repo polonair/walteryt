@@ -507,8 +507,8 @@ if mode == "debug":
     find("Выйти из YouTube")
     click("Выйти из YouTube")
     find("Войти в YouTube")
-    app_prefs = shell("run-as", pkg, "cat", "shared_prefs/app.xml")
-    assert 'name="session"' not in app_prefs and 'name="channel"' not in app_prefs, app_prefs
+    session_prefs = shell("run-as", pkg, "cat", "shared_prefs/youtube.xml")
+    assert 'name="session"' not in session_prefs and 'name="channel"' not in session_prefs, session_prefs
     click("Проверить обновления")
     find("Нет доступных обновлений")
 if mode == "debug":
