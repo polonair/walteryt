@@ -2,6 +2,7 @@
 import atexit
 import base64
 import re
+import shlex
 import subprocess as sp
 import sys
 import time
@@ -157,9 +158,9 @@ if mode == "media":
     assert shell("settings", "get", "global", "airplane_mode_on") == "1"
     with open("ci/test-cover.png", "rb") as file:
         encoded = base64.b64encode(file.read()).decode("ascii")
-    shell("run-as", pkg, "sh", "-c",
-          "mkdir -p cache/episode-artwork && printf '%s' '" + encoded +
-          "' | base64 -d > cache/episode-artwork/0123456789a.jpg")
+    command = ("mkdir -p cache/episode-artwork && printf '%s' '" + encoded +
+               "' | base64 -d > cache/episode-artwork/0123456789a.jpg")
+    shell("run-as", pkg, "sh", "-c", shlex.quote(command))
 
 launch()
 if mode == "media":
