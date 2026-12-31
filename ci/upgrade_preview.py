@@ -20,6 +20,12 @@ def launch(show_settings=False, open_queue=False):
     print("Explicit launch:", result, flush=True)
     time.sleep(2)
 
+def launch_queue():
+    shell("am", "force-stop", pkg)
+    result = shell("am", "start", "-S", "-W", "-f", "0x10008000", "-n", pkg + "/.QueueActivity")
+    print("Explicit queue launch:", result, flush=True)
+    time.sleep(2)
+
 def find(pattern, tap=False, timeout=45):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -94,7 +100,7 @@ time.sleep(1)
 sp.run(["adb", "install", "-r", "Preview19.apk"], check=True)
 package = shell("dumpsys", "package", pkg)
 assert "versionCode=19 " in package and "versionName=0.1.2-preview.19" in package, package
-launch(open_queue=True)
+launch_queue()
 find("Далее")
 find("Сортировка: Сначала длинные")
 find("Открытие сезона")
