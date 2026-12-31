@@ -140,7 +140,7 @@ assert re.search(r'<boolean name="offline-fixture\.skip" value="true"', prefs), 
 assert re.search(r'<int name="speed" value="12"', prefs), prefs
 assert re.search(r'<string name="offline-fixture">LONGEST</string>', prefs), prefs
 
-click("Продолжить")
+click("Слушать")
 time.sleep(2)
 session = shell("dumpsys", "media_session")
 assert "Сигнал маяка" in session and "speed=1.2," in session, session[-4000:]
