@@ -76,6 +76,14 @@ def seek_to_fraction(description, fraction):
         except ET.ParseError:
             time.sleep(.5)
             continue
+        wait_button = next((item for item in root.iter("node")
+                            if item.get("text", "").casefold() in {"wait", "ожидать"}
+                            and item.get("enabled") == "true"), None)
+        if wait_button is not None:
+            left, top, right, bottom = map(int, re.findall(r"\d+", wait_button.get("bounds")))
+            shell("input", "tap", str((left + right) // 2), str((top + bottom) // 2))
+            time.sleep(2)
+            continue
         node = next((item for item in root.iter("node")
                      if item.get("content-desc") == description), None)
         if node is not None:
