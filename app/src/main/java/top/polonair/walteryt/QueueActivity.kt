@@ -565,8 +565,9 @@ class QueueActivity : ComponentActivity() {
         val position = playback.position.coerceAtLeast(0)
         offlineStatus?.let {
             val value = "●  Офлайн · ${offlineTimeLabel(cachedAheadMs(playback.rows))}"
-            it.text = value
-            it.contentDescription = "Доступно офлайн ${value.substringAfter("· ")}"
+            val description = "Доступно офлайн ${value.substringAfter("· ")}"
+            if (it.text.toString() != value) it.text = value
+            if (it.contentDescription != description) it.contentDescription = description
         }
         scrub?.let { seek ->
             if (!seek.isPressed && item.durationMs > 0) {
