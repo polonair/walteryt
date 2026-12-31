@@ -351,12 +351,8 @@ if mode == "debug":
     click("Открыть очередь")
     audio = sp.Popen([sys.executable, "ci/audio_server.py"])
     atexit.register(audio.terminate)
-    width, height = map(int, re.findall(r"(\d+)x(\d+)", shell("wm", "size"))[-1])
     find("Сортировка: Сначала длинные")
-    for _ in range(2):
-        shell("input", "swipe", str(width//2), str(height//2), str(width//2), str(height//8), "300")
-        time.sleep(.6)
-    click("Тест загрузки")
+    scroll_to("Тест загрузки", tap=True)
     time.sleep(8)
     part = "files/audio/offline-fixture/episode-4.audio"
     print(shell("run-as", pkg, "ls", "-l", part + ".part"), flush=True)
