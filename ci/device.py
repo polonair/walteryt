@@ -81,6 +81,9 @@ def open_queue_after_launch():
         xml = shell("cat", "/sdcard/view.xml 2>/dev/null || true")
         with open("ui-open-queue-failure.xml", "w") as file:
             file.write(xml)
+        log = shell("logcat", "-d", "-t", "5000")
+        with open("ui-open-queue-failure.txt", "w") as file:
+            file.write(shell("dumpsys", "activity", "top") + "\n" + log)
         capture("ui-open-queue-failure")
         scroll_to("Открыть очередь", tap=True)
 

@@ -33,5 +33,6 @@ jobs:
             media-*
             ui-*.png
             ui-*.xml
+            ui-*.txt
             ui-failure.xml
           retention-days: 7
