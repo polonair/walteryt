@@ -285,7 +285,7 @@ class QueueActivity : ComponentActivity() {
         info.addView(title(item.title, 15.5f))
         val duration = if (item.availability == Availability.WAITING) "Эфир" else formatDuration(item.durationMs)
         info.addView(label("${item.channel} · ${published(item.publishedMs)} · $duration", 12.5f, WalterUi.muted).apply {
-            maxLines = 1
+            maxLines = 2
             ellipsize = android.text.TextUtils.TruncateAt.END
             setPadding(0, WalterUi.dp(this@QueueActivity, 3), 0, 0)
         })
@@ -396,7 +396,7 @@ class QueueActivity : ComponentActivity() {
         val scroll = ScrollView(this).apply { isFillViewport = false; addView(content) }
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         val widthDp = (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt() - 2 * 16
-        val heightDp = (widthDp * .60f).toInt().coerceIn(205, 340)
+        val heightDp = (widthDp * .90f).toInt().coerceIn(180, 340)
         val cover = episodeArtwork(active, widthDp, heightDp)
         content.addView(cover)
         val heading = row().apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, pad, 0, 0) }
