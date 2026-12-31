@@ -109,14 +109,17 @@ def find(pattern, tap=False, timeout=45):
                 x, y, a, b = map(int, re.findall(r"\d+", node.get("bounds")))
                 last_point = (str((x+a)//2), str((y+b)//2))
                 if tap:
+                    print("Tapping", last_point, node.get("class"), node.get("resource-id"), flush=True)
                     shell("input", "tap", *last_point)
                     return last_point
                 return match
     with open("ui-failure.xml", "w") as file:
         file.write(shell("cat", "/sdcard/view.xml", "2>/dev/null || true"))
     capture("ui-failure")
-    crash_log = shell("logcat", "-d", "-b", "crash", "-t", "100")
-    raise RuntimeError((pattern, labels, shell("dumpsys", "activity", "top")[-1000:], crash_log[-5000:]))
+    log = shell("logcat", "-d", "-t", "500")
+    relevant = "\n".join(line for line in log.splitlines()
+                          if pkg in line or "AndroidRuntime" in line or "ActivityManager" in line)
+    raise RuntimeError((pattern, labels, shell("dumpsys", "activity", "top")[-1000:], relevant[-5000:]))
 
 def click(text):
     return find(text, True)
@@ -131,7 +134,7 @@ if mode == "media":
     click("Открыть очередь")
     find("Доступно офлайн .*")
     capture("ui-queue")
-    click("Сигнал маяка")
+    click("Сейчас воспроизводится")
     find("Скорость воспроизведения")
     assert_disabled_actions("Нравится", "Описание выпуска", "Комментарии")
     capture("ui-player")
@@ -244,6 +247,9 @@ if mode == "debug":
     click("Открыть очередь")
     find("Доступно офлайн .*")
     capture("ui-queue")
+    scroll_to("Действия: Как устроена память", tap=True)
+    find("Переместить в историю")
+    shell("input", "keyevent", "KEYCODE_BACK")
     scroll_to("Длинный разговор.*")
     before_player = visible_bounds("Длинный разговор.*")
     click("Сигнал маяка")
@@ -416,7 +422,6 @@ if mode == "debug":
     tap_last()
     find("Слушать")
     assert shell("run-as", pkg, "test", "-f", part) == "", "Downloaded fixture was not preserved by update"
-    scroll_to("Сигнал маяка", tap=True)
     find("1,2×")
     print(shell("run-as", pkg, "ls", "-l", part), flush=True)
 print("A -> B verified, first launch preserved")
