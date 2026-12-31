@@ -32,4 +32,5 @@ jobs:
           path: |
             media-*
             ui-*.png
+            ui-failure.xml
           retention-days: 7

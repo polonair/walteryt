@@ -115,7 +115,8 @@ def find(pattern, tap=False, timeout=45):
     with open("ui-failure.xml", "w") as file:
         file.write(shell("cat", "/sdcard/view.xml", "2>/dev/null || true"))
     capture("ui-failure")
-    raise RuntimeError((pattern, labels, shell("dumpsys", "activity", "top")[-1000:]))
+    crash_log = shell("logcat", "-d", "-b", "crash", "-t", "100")
+    raise RuntimeError((pattern, labels, shell("dumpsys", "activity", "top")[-1000:], crash_log[-5000:]))
 
 def click(text):
     return find(text, True)
@@ -324,7 +325,9 @@ if mode == "debug":
         shell("input", "keyevent", "KEYCODE_WAKEUP")
         shell("wm", "dismiss-keyguard")
         launch()
-        click("Открыть очередь")
+        screen = find("Открыть очередь|Очередь")
+        if screen == "Открыть очередь":
+            click("Открыть очередь")
         click("Как устроена память")
         find("Слушать")
         click("Очередь")
