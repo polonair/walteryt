@@ -52,11 +52,15 @@ def find(pattern, tap=False, timeout=45):
                         point = (str((x + a) // 2), str((y + b) // 2))
                         shell("input", "tap", *point)
                     return value
-    log = shell("logcat", "-d", "-t", "500")
+    log = shell("logcat", "-d", "-t", "5000")
     relevant = "\n".join(line for line in log.splitlines()
-                          if pkg in line or "AndroidRuntime" in line or "ActivityManager" in line)
+                          if any(tag in line for tag in
+                                 (pkg, "AndroidRuntime", "ActivityManager", "ActivityTaskManager", "SQLite", "Room")))
+    with open("preview-find-failure.xml", "w") as file:
+        file.write(shell("cat", "/sdcard/view.xml 2>/dev/null || true"))
+    capture("preview-find-failure")
     raise RuntimeError((pattern, shell("cat", "/sdcard/view.xml 2>/dev/null || true"),
-                        shell("dumpsys", "activity", "top")[-1200:], relevant[-5000:]))
+                        shell("dumpsys", "activity", "top")[-1200:], relevant[-20000:]))
 
 def click(value):
     return find(re.escape(value), True)
@@ -82,8 +86,12 @@ def seek_to_fraction(description, fraction):
     if node is None:
         with open("preview-seek-failure.xml", "w") as file:
             file.write(xml)
+        log = shell("logcat", "-d", "-t", "5000")
+        relevant = "\n".join(line for line in log.splitlines()
+                              if any(tag in line for tag in
+                                     (pkg, "AndroidRuntime", "ActivityManager", "ActivityTaskManager", "SQLite", "Room")))
         raise RuntimeError(("No seek bar", description, xml,
-                            shell("dumpsys", "activity", "top")[-1200:]))
+                            shell("dumpsys", "activity", "top")[-1200:], relevant[-20000:]))
     left, top, right, bottom = map(int, re.findall(r"\d+", node.get("bounds")))
     y = str((top + bottom) // 2)
     shell("input", "swipe", str(left + 8), y, str(left + int((right - left) * fraction)), y, "300")
@@ -119,6 +127,7 @@ time.sleep(1)
 sp.run(["adb", "install", "-r", "Preview19.apk"], check=True)
 package = shell("dumpsys", "package", pkg)
 assert "versionCode=19 " in package and "versionName=0.1.2-preview.19" in package, package
+shell("logcat", "-c")
 launch_queue()
 find("Далее")
 find("Сортировка: Сначала длинные")
