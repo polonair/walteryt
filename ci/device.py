@@ -244,7 +244,7 @@ if mode == "debug":
         shell("wm", "dismiss-keyguard")
         launch()
         click("Открыть очередь")
-        click("Ночная смена")
+        click("Как устроена память")
         find("Слушать")
         click("Очередь")
         click("Настройки")
