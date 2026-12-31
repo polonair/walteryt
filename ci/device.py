@@ -336,7 +336,8 @@ if mode == "debug":
         find("Открытие сезона")
         shell("am", "force-stop", pkg)
         launch()
-        click("Открыть очередь")
+        if find("Открыть очередь|Очередь") == "Открыть очередь":
+            click("Открыть очередь")
         find("Сортировка: Сначала длинные")
     finally:
         shell("cmd", "connectivity", "airplane-mode", "disable")
