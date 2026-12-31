@@ -449,7 +449,7 @@ class QueueActivity : ComponentActivity() {
         }
         content.addView(times)
         val controls = transport(active)
-        content.addView(controls)
+        root.addView(controls)
         bottomActions(active).also { root.addView(it) }
         refresh()
     }
