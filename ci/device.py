@@ -516,6 +516,7 @@ if mode == "debug":
     find(re.escape(streamed))
     find("Сортировка: Сначала длинные")
     scroll_to("Записки путешественника")
+    capture("ui-queue-last")
     find("Слушать")
     click("Слушать")
     find("Пауза")

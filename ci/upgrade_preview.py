@@ -62,9 +62,28 @@ def click(value):
     return find(re.escape(value), True)
 
 def seek_to_fraction(description, fraction):
-    shell("uiautomator", "dump", "/sdcard/view.xml")
-    root = ET.fromstring(shell("cat", "/sdcard/view.xml"))
-    node = next(item for item in root.iter("node") if item.get("content-desc") == description)
+    deadline = time.monotonic() + 15
+    node = None
+    xml = ""
+    while time.monotonic() < deadline:
+        shell("rm", "-f", "/sdcard/view.xml")
+        shell("uiautomator", "dump", "/sdcard/view.xml")
+        xml = shell("cat", "/sdcard/view.xml 2>/dev/null || true")
+        try:
+            root = ET.fromstring(xml)
+        except ET.ParseError:
+            time.sleep(.5)
+            continue
+        node = next((item for item in root.iter("node")
+                     if item.get("content-desc") == description), None)
+        if node is not None:
+            break
+        time.sleep(.5)
+    if node is None:
+        with open("preview-seek-failure.xml", "w") as file:
+            file.write(xml)
+        raise RuntimeError(("No seek bar", description, xml,
+                            shell("dumpsys", "activity", "top")[-1200:]))
     left, top, right, bottom = map(int, re.findall(r"\d+", node.get("bounds")))
     y = str((top + bottom) // 2)
     shell("input", "swipe", str(left + 8), y, str(left + int((right - left) * fraction)), y, "300")
