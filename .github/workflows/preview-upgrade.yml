@@ -43,6 +43,7 @@ jobs:
           name: preview-upgrade
           path: |
             preview18-player.png
+            preview19-queue.png
             preview19-player.png
             preview-upgrade-media.png
             preview-upgrade-media.txt
