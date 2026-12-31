@@ -522,7 +522,7 @@ if mode == "debug":
     click("Открыть очередь")
     find(re.escape(streamed))
     find("Сортировка: Сначала длинные")
-    scroll_to("Записки путешественника")
+    scroll_to("Как устроена память")
     capture("ui-queue-last")
     find("Слушать")
     click("Слушать")
