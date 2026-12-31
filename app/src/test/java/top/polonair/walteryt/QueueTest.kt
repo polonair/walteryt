@@ -52,6 +52,6 @@ class QueueTest {
         assertEquals("recent", rows.adjacentPlayable(false, Order.SHORTEST)?.videoId)
         assertEquals("next", rows.adjacentPlayable(true, Order.SHORTEST)?.videoId)
         assertNull(listOf(current, pending).adjacentPlayable(true, Order.SHORTEST))
-        assertNull(listOf(current, old).adjacentPlayable(false, Order.SHORTEST))
+        assertEquals("old", listOf(current, old).adjacentPlayable(false, Order.SHORTEST)?.videoId)
     }
 }
