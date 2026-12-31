@@ -151,6 +151,15 @@ def tap_last():
         raise RuntimeError("No previously found UI point")
     shell("input", "tap", *last_point)
 
+def pause_media():
+    for _ in range(12):
+        shell("input", "keyevent", "KEYCODE_MEDIA_PAUSE")
+        time.sleep(.5)
+        dump = shell("dumpsys", "media_session")
+        if re.search(r"state=PlaybackState \{state=(?:\w+\()?2\b", dump):
+            return
+    raise RuntimeError(dump[-2000:])
+
 if mode == "media":
     shell("cmd", "connectivity", "airplane-mode", "enable")
     assert shell("settings", "get", "global", "airplane_mode_on") == "1"
@@ -189,12 +198,10 @@ if mode == "media":
     click("Таймер сна")
     click("Выключить")
     click("Следующий выпуск")
-    shell("input", "keyevent", "KEYCODE_MEDIA_PAUSE")
-    time.sleep(.5)
+    pause_media()
     find("Как устроена память")
     click("Предыдущий выпуск")
-    shell("input", "keyevent", "KEYCODE_MEDIA_PAUSE")
-    time.sleep(.5)
+    pause_media()
     find("Сигнал маяка")
     click("Очередь")
     find("Далее")
@@ -302,6 +309,7 @@ if mode == "debug":
     shell("input", "keyevent", "KEYCODE_BACK")
     scroll_to("Длинный разговор.*")
     before_player = visible_bounds("Длинный разговор.*")
+    capture("ui-queue-long-title")
     click("Сигнал маяка")
     find("Скорость воспроизведения")
     assert_disabled_actions("Нравится", "Описание выпуска", "Комментарии")
@@ -310,6 +318,14 @@ if mode == "debug":
     find("Длинный разговор.*")
     after_player = visible_bounds("Длинный разговор.*")
     assert before_player == after_player, (before_player, after_player)
+    scroll_to("Длинный разговор.*", tap=True)
+    pause_media()
+    find("Скорость воспроизведения")
+    capture("ui-player-long-title")
+    click("Очередь")
+    scroll_to("Сигнал маяка", tap=True)
+    pause_media()
+    find("Скорость воспроизведения")
     shell("wm", "size", "560x1280")
     shell("settings", "put", "system", "font_scale", "1.25")
     shell("am", "force-stop", pkg)
@@ -317,7 +333,10 @@ if mode == "debug":
     click("Открыть очередь")
     find("Доступно офлайн .*")
     capture("ui-queue-large-text")
-    click("Сигнал маяка")
+    scroll_to("Длинный разговор.*")
+    capture("ui-queue-large-text-long")
+    scroll_to("Длинный разговор.*", tap=True)
+    pause_media()
     find("Скорость воспроизведения")
     capture("ui-player-large-text")
     shell("am", "force-stop", pkg)
@@ -388,6 +407,7 @@ if mode == "debug":
         # ready episode here to verify that manual selection starts playback.
         click("Радионочь")
         find("Пауза")
+        pause_media()
         click("Очередь")
         click("Настройки")
         click("Настройки воспроизведения")
