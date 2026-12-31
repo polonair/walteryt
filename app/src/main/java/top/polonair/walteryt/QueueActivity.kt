@@ -429,7 +429,9 @@ class QueueActivity : ComponentActivity() {
             addView(label(formatDuration(active.durationMs), 13f, WalterUi.muted))
         }
         content.addView(times)
-        transport(active).also { root.addView(it) }
+        val controls = transport(active)
+        val screenHeightDp = (resources.displayMetrics.heightPixels / resources.displayMetrics.density).toInt()
+        if (widthDp < 300 || screenHeightDp < 700) root.addView(controls) else content.addView(controls)
         bottomActions(active).also { root.addView(it) }
         refresh()
     }

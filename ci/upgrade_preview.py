@@ -10,7 +10,10 @@ def shell(*args):
     return sp.check_output(["adb", "shell", *args], text=True, timeout=30).strip()
 
 def launch():
-    shell("am", "start", "-W", "-n", pkg + "/.MainActivity")
+    shell("am", "force-stop", pkg)
+    shell("am", "start", "-S", "-W", "-n", pkg + "/.MainActivity")
+    if pkg not in shell("dumpsys", "activity", "top"):
+        shell("monkey", "-p", pkg, "-c", "android.intent.category.LAUNCHER", "1")
 
 def find(pattern, tap=False, timeout=45):
     deadline = time.monotonic() + timeout
@@ -38,7 +41,11 @@ def find(pattern, tap=False, timeout=45):
                         point = (str((x + a) // 2), str((y + b) // 2))
                         shell("input", "tap", *point)
                     return value
-    raise RuntimeError((pattern, shell("cat", "/sdcard/view.xml 2>/dev/null || true")))
+    log = shell("logcat", "-d", "-t", "500")
+    relevant = "\n".join(line for line in log.splitlines()
+                          if pkg in line or "AndroidRuntime" in line or "ActivityManager" in line)
+    raise RuntimeError((pattern, shell("cat", "/sdcard/view.xml 2>/dev/null || true"),
+                        shell("dumpsys", "activity", "top")[-1200:], relevant[-5000:]))
 
 def click(value):
     return find(re.escape(value), True)
@@ -88,6 +95,7 @@ find("Далее")
 find("Сортировка: Сначала длинные")
 find("Открытие сезона")
 click("Сигнал маяка")
+click("Сейчас воспроизводится")
 find("Скорость воспроизведения")
 persisted = find(r"0:[0-9]{2} / 1:30")
 assert abs(time_seconds(persisted) - time_seconds(stamp)) <= 3, (stamp, persisted)
