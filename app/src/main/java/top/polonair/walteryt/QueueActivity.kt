@@ -129,10 +129,15 @@ class QueueActivity : ComponentActivity() {
 
     private fun toolbar(queue: Boolean): LinearLayout = row().apply {
         val height = WalterUi.dp(this@QueueActivity, 52)
+        val compact = resources.displayMetrics.widthPixels / resources.displayMetrics.density < 240f
         if (queue) {
             val brand = row().apply {
-                addView(label("▮▮▮", 18f, WalterUi.mint))
-                addView(label("WalterYT", 20f).apply { setTypeface(typeface, Typeface.BOLD) })
+                addView(label("▮▮▮", if (compact) 15f else 18f, WalterUi.mint))
+                addView(label("WalterYT", if (compact) 15f else 20f).apply {
+                    setTypeface(typeface, Typeface.BOLD)
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                })
             }
             addView(brand, LinearLayout.LayoutParams(0, height, 1f))
             addView(icon("⚙", "Настройки") {
@@ -361,10 +366,11 @@ class QueueActivity : ComponentActivity() {
         }
         panel.addView(progress, LinearLayout.LayoutParams(-1, WalterUi.dp(this, 3)))
         miniProgress = progress
+        val compact = resources.displayMetrics.widthPixels / resources.displayMetrics.density < 240f
         val content = row().apply { setPadding(0, WalterUi.dp(this@QueueActivity, 6), 0, 0) }
-        content.addView(episodeArtwork(item, 48, 48))
+        content.addView(episodeArtwork(item, if (compact) 36 else 48, if (compact) 36 else 48))
         val details = column().apply { setPadding(WalterUi.dp(this@QueueActivity, 8), 0, 0, 0) }
-        details.addView(title(item.title, 14f))
+        details.addView(title(item.title, if (compact) 12f else 14f).apply { if (compact) maxLines = 1 })
         val duration = label("", 11f, WalterUi.muted).apply {
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
@@ -383,8 +389,17 @@ class QueueActivity : ComponentActivity() {
             setTextColor(WalterUi.mint)
         }
         miniToggle = play
-        content.addView(play)
-        panel.addView(content)
+        if (compact) {
+            panel.addView(content)
+            panel.addView(row().apply {
+                gravity = Gravity.END
+                addView(speed)
+                addView(play)
+            })
+        } else {
+            content.addView(play)
+            panel.addView(content)
+        }
         panel.setOnClickListener { render(true) }
         details.setOnClickListener { render(true) }
         return panel
@@ -396,11 +411,11 @@ class QueueActivity : ComponentActivity() {
         val scroll = ScrollView(this).apply { isFillViewport = false; addView(content) }
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         val widthDp = (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt() - 2 * 16
-        val heightDp = (widthDp * .90f).toInt().coerceIn(180, 340)
+        val heightDp = (widthDp * .90f).toInt().coerceIn(140, 340)
         val cover = episodeArtwork(active, widthDp, heightDp)
         content.addView(cover)
         val heading = row().apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, pad, 0, 0) }
-        heading.addView(title(active.title, 25f), LinearLayout.LayoutParams(0, -2, 1f))
+        heading.addView(title(active.title, if (widthDp < 200) 21f else 25f), LinearLayout.LayoutParams(0, -2, 1f))
         heading.addView(icon("♡", "Нравится") {}.apply {
             isEnabled = false
             alpha = .55f
@@ -430,8 +445,7 @@ class QueueActivity : ComponentActivity() {
         }
         content.addView(times)
         val controls = transport(active)
-        val screenHeightDp = (resources.displayMetrics.heightPixels / resources.displayMetrics.density).toInt()
-        if (widthDp < 300 || screenHeightDp < 700) root.addView(controls) else content.addView(controls)
+        content.addView(controls)
         bottomActions(active).also { root.addView(it) }
         refresh()
     }
