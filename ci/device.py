@@ -19,6 +19,54 @@ def capture(name):
     with open(name + ".png", "wb") as file:
         sp.run(["adb", "exec-out", "screencap", "-p"], stdout=file, check=True)
 
+def visible(pattern):
+    shell("rm", "-f", "/sdcard/view.xml")
+    shell("uiautomator", "dump", "/sdcard/view.xml")
+    try:
+        root = ET.fromstring(shell("cat", "/sdcard/view.xml 2>/dev/null || true"))
+    except ET.ParseError:
+        return None
+    nodes = list(reversed(list(root.iter("node"))))
+    wait_button = next((node for node in nodes
+                        if node.get("text", "").casefold() in {"wait", "ожидать"}
+                        and node.get("enabled") == "true"), None)
+    if wait_button is not None:
+        x, y, a, b = map(int, re.findall(r"\d+", wait_button.get("bounds")))
+        shell("input", "tap", str((x+a)//2), str((y+b)//2))
+        time.sleep(2)
+        return None
+    for node in nodes:
+        for value in (node.get("text", ""), node.get("content-desc", "")):
+            if value and re.fullmatch(pattern, value, re.I) and node.get("enabled") == "true":
+                return node
+    return None
+
+def scroll_to(pattern, tap=False):
+    width, height = map(int, re.findall(r"(\d+)x(\d+)", shell("wm", "size"))[-1])
+    center = str(width // 2)
+    for start, end in ((height * 3 // 4, height // 4), (height // 4, height * 3 // 4)):
+        for _ in range(20):
+            node = visible(pattern)
+            if node is not None:
+                if tap:
+                    x, y, a, b = map(int, re.findall(r"\d+", node.get("bounds")))
+                    point = (str((x+a)//2), str((y+b)//2))
+                    shell("input", "tap", *point)
+                    return point
+                return node.get("text") or node.get("content-desc")
+            shell("input", "swipe", center, str(start), center, str(end), "250")
+            time.sleep(.2)
+    raise RuntimeError(("Could not scroll to", pattern))
+
+def assert_disabled_actions(*descriptions):
+    shell("rm", "-f", "/sdcard/view.xml")
+    shell("uiautomator", "dump", "/sdcard/view.xml")
+    root = ET.fromstring(shell("cat", "/sdcard/view.xml 2>/dev/null || true"))
+    nodes = list(root.iter("node"))
+    for description in descriptions:
+        node = next((item for item in nodes if item.get("content-desc") == description), None)
+        assert node is not None and node.get("enabled") == "false", (description, "is not disabled")
+
 def find(pattern, tap=False, timeout=45):
     end = time.monotonic() + timeout
     labels = []
@@ -63,8 +111,11 @@ def click(text):
 launch()
 if mode == "media":
     click("Открыть очередь")
+    find("Доступно офлайн .*")
     capture("ui-queue")
     click("Сигнал маяка")
+    find("Скорость воспроизведения")
+    assert_disabled_actions("Нравится", "Описание выпуска", "Комментарии")
     capture("ui-player")
     click("1×")
     time.sleep(.5)
@@ -75,6 +126,7 @@ if mode == "media":
     click("Готово")
     find("1,3×")
     click("Очередь")
+    find("Далее")
     click("Настройки")
     click("Настройки воспроизведения")
     click("Гарнитура · перемотка")
@@ -84,12 +136,14 @@ if mode == "media":
     click("Сигнал маяка")
     find("1,3×")
     shell("am", "force-stop", pkg)
-    shell("wm", "size", "720x1280")
+    shell("wm", "size", "560x1280")
     shell("settings", "put", "system", "font_scale", "1.25")
     launch()
     click("Открыть очередь")
+    find("Доступно офлайн .*")
     capture("ui-queue-large-text")
     click("Сигнал маяка")
+    find("Скорость воспроизведения")
     capture("ui-player-large-text")
     shell("am", "force-stop", pkg)
     shell("settings", "put", "system", "font_scale", "1.0")
@@ -170,17 +224,23 @@ if mode == "baseline":
     sys.exit(0)
 if mode == "debug":
     click("Открыть очередь")
+    find("Доступно офлайн .*")
     capture("ui-queue")
     click("Сигнал маяка")
+    find("Скорость воспроизведения")
+    assert_disabled_actions("Нравится", "Описание выпуска", "Комментарии")
     capture("ui-player")
     click("Очередь")
-    shell("wm", "size", "720x1280")
+    find("Далее")
+    shell("wm", "size", "560x1280")
     shell("settings", "put", "system", "font_scale", "1.25")
     shell("am", "force-stop", pkg)
     launch()
     click("Открыть очередь")
+    find("Доступно офлайн .*")
     capture("ui-queue-large-text")
     click("Сигнал маяка")
+    find("Скорость воспроизведения")
     capture("ui-player-large-text")
     shell("am", "force-stop", pkg)
     shell("settings", "put", "system", "font_scale", "1.0")
@@ -252,8 +312,13 @@ if mode == "debug":
         click("Гарнитура · выпуски")
         click("Открыть очередь")
         click("Сортировка: Сначала короткие")
+        shell("input", "keyevent", "KEYCODE_BACK")
+        find("Сортировка: Сначала короткие")
+        click("Сортировка: Сначала короткие")
         click("Сначала длинные")
         find("Сортировка: Сначала длинные")
+        scroll_to("Открытие сезона")
+        find("Открытие сезона")
         shell("am", "force-stop", pkg)
         launch()
         click("Открыть очередь")
@@ -322,11 +387,13 @@ if mode == "debug":
     click("Открыть очередь")
     find(re.escape(streamed))
     find("Сортировка: Сначала длинные")
-    width, height = map(int, re.findall(r"(\d+)x(\d+)", shell("wm", "size"))[-1])
-    for _ in range(6):
-        shell("input", "swipe", str(width//2), str(height//8), str(width//2), str(height*7//8), "250")
-        time.sleep(.3)
-    click("Тест загрузки")
+    scroll_to("Записки путешественника")
+    find("Слушать")
+    click("Слушать")
+    find("Пауза")
+    click("Пауза")
+    find("Слушать")
+    scroll_to("Тест загрузки", tap=True)
     find("1,2×")
     print(shell("run-as", pkg, "ls", "-l", part), flush=True)
 print("A -> B verified, first launch preserved")
