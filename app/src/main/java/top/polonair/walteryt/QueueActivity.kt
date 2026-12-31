@@ -13,6 +13,8 @@ import android.view.View
 import android.widget.*
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -167,6 +169,17 @@ class QueueActivity : ComponentActivity() {
         root.addView(toolbar(!detail))
         if (detail && current != null) buildPlayer(root) else buildQueue(root)
         setContentView(root)
+        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            view.setPadding(
+                pad + bars.left,
+                WalterUi.dp(this, 4) + bars.top,
+                pad + bars.right,
+                WalterUi.dp(this, 4) + bars.bottom
+            )
+            insets
+        }
+        ViewCompat.requestApplyInsets(root)
     }
 
     private fun buildQueue(root: LinearLayout) {
