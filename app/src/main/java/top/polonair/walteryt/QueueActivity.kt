@@ -148,6 +148,8 @@ class QueueActivity : ComponentActivity() {
             addView(label("WalterYT", 19f).apply {
                 setTypeface(typeface, Typeface.BOLD)
                 gravity = Gravity.CENTER
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
             }, LinearLayout.LayoutParams(0, height, 1f))
             addView(icon("☷", "Очередь") { render(false) })
         }
@@ -411,11 +413,13 @@ class QueueActivity : ComponentActivity() {
         val scroll = ScrollView(this).apply { isFillViewport = false; addView(content) }
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         val widthDp = (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt() - 2 * 16
-        val heightDp = (widthDp * .90f).toInt().coerceIn(140, 340)
+        val compact = widthDp < 240
+        val coverScale = if (compact) .55f else .90f
+        val heightDp = (widthDp * coverScale).toInt().coerceIn(if (compact) 100 else 140, 340)
         val cover = episodeArtwork(active, widthDp, heightDp)
         content.addView(cover)
         val heading = row().apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, pad, 0, 0) }
-        heading.addView(title(active.title, if (widthDp < 200) 21f else 25f), LinearLayout.LayoutParams(0, -2, 1f))
+        heading.addView(title(active.title, if (compact) 18f else 25f), LinearLayout.LayoutParams(0, -2, 1f))
         heading.addView(icon("♡", "Нравится") {}.apply {
             isEnabled = false
             alpha = .55f
@@ -451,6 +455,8 @@ class QueueActivity : ComponentActivity() {
     }
 
     private fun transport(active: Episode): LinearLayout = row().apply {
+        val compact = (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt() - 2 * 16 < 240
+        orientation = if (compact) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER
         val previous = icon("|◀", "Предыдущий выпуск") { playback.navigate(false); render(true) }
         val rewind = icon("↶\n${playback.options.backSeconds}", "Назад на ${playback.options.backSeconds} с") { playback.jump(false) }
@@ -458,8 +464,8 @@ class QueueActivity : ComponentActivity() {
             textSize = 30f
             setTextColor(WalterUi.background)
             background = WalterUi.rounded(this@QueueActivity, WalterUi.mint, 50)
-            minWidth = WalterUi.dp(this@QueueActivity, 64)
-            minHeight = WalterUi.dp(this@QueueActivity, 64)
+            minWidth = WalterUi.dp(this@QueueActivity, if (compact) 56 else 64)
+            minHeight = WalterUi.dp(this@QueueActivity, if (compact) 56 else 64)
         }
         toggle = play
         val forward = icon("↷\n${playback.options.aheadSeconds}", "Вперёд на ${playback.options.aheadSeconds} с") { playback.jump(true) }
@@ -469,8 +475,22 @@ class QueueActivity : ComponentActivity() {
         next.isEnabled = available.any { it.section == Section.NEXT }
         previous.alpha = if (previous.isEnabled) 1f else .35f
         next.alpha = if (next.isEnabled) 1f else .35f
-        listOf(previous, rewind, play, forward, next).forEachIndexed { i, button ->
-            addView(button, LinearLayout.LayoutParams(0, WalterUi.dp(this@QueueActivity, if (i == 2) 72 else 64), 1f))
+        if (compact) {
+            addView(row().apply {
+                gravity = Gravity.CENTER
+                addView(previous, LinearLayout.LayoutParams(0, WalterUi.dp(this@QueueActivity, 48), 1f))
+                addView(next, LinearLayout.LayoutParams(0, WalterUi.dp(this@QueueActivity, 48), 1f))
+            })
+            addView(row().apply {
+                gravity = Gravity.CENTER
+                listOf(rewind, play, forward).forEach { button ->
+                    addView(button, LinearLayout.LayoutParams(0, WalterUi.dp(this@QueueActivity, 64), 1f))
+                }
+            })
+        } else {
+            listOf(previous, rewind, play, forward, next).forEachIndexed { i, button ->
+                addView(button, LinearLayout.LayoutParams(0, WalterUi.dp(this@QueueActivity, if (i == 2) 72 else 64), 1f))
+            }
         }
     }
 
