@@ -1,8 +1,6 @@
 """Drive the installed app from outside its process, including the system installer."""
 import atexit
-import base64
 import re
-import shlex
 import subprocess as sp
 import sys
 import time
@@ -157,10 +155,10 @@ if mode == "media":
     shell("cmd", "connectivity", "airplane-mode", "enable")
     assert shell("settings", "get", "global", "airplane_mode_on") == "1"
     with open("ci/test-cover.png", "rb") as file:
-        encoded = base64.b64encode(file.read()).decode("ascii")
-    command = ("mkdir -p cache/episode-artwork && printf '%s' '" + encoded +
-               "' | base64 -d > cache/episode-artwork/0123456789a.jpg")
-    shell("run-as", pkg, "sh", "-c", shlex.quote(command))
+        cover = file.read()
+    sp.run(["adb", "shell", "run-as", pkg, "mkdir", "-p", "cache/episode-artwork"], check=True)
+    sp.run(["adb", "shell", "run-as", pkg, "tee", "cache/episode-artwork/0123456789a.jpg"],
+           input=cover, stdout=sp.DEVNULL, check=True)
 
 launch()
 if mode == "media":
