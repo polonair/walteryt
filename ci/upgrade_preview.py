@@ -21,7 +21,16 @@ def find(pattern, tap=False, timeout=45):
             root = ET.fromstring(shell("cat", "/sdcard/view.xml"))
         except ET.ParseError:
             continue
-        for node in reversed(list(root.iter("node"))):
+        nodes = list(reversed(list(root.iter("node"))))
+        wait_button = next((node for node in nodes
+                            if node.get("text", "").casefold() in {"wait", "ожидать"}
+                            and node.get("enabled") == "true"), None)
+        if wait_button is not None:
+            left, top, right, bottom = map(int, re.findall(r"\d+", wait_button.get("bounds")))
+            shell("input", "tap", str((left + right) // 2), str((top + bottom) // 2))
+            time.sleep(2)
+            continue
+        for node in nodes:
             for value in (node.get("text", ""), node.get("content-desc", "")):
                 if value and re.fullmatch(pattern, value, re.I) and node.get("enabled") == "true":
                     if tap:
