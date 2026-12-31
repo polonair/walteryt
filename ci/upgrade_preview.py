@@ -11,18 +11,12 @@ def shell(*args):
 
 def launch(show_settings=False):
     shell("am", "force-stop", pkg)
-    shell("input", "keyevent", "KEYCODE_HOME")
-    args = ["am", "start", "-W", "-n", pkg + "/.MainActivity"]
+    args = ["am", "start", "-S", "-W", "-f", "0x10008000", "-n", pkg + "/.MainActivity"]
     if show_settings:
         args.extend(["--ez", "show_settings", "true"])
     result = shell(*args)
     print("Explicit launch:", result, flush=True)
     time.sleep(2)
-    top = shell("dumpsys", "activity", "top")
-    print("Top after explicit launch:", top[:500], flush=True)
-    if pkg + "/.MainActivity" not in top:
-        print("Launcher fallback:", shell("monkey", "-p", pkg, "-c", "android.intent.category.LAUNCHER", "1"), flush=True)
-        time.sleep(2)
 
 def find(pattern, tap=False, timeout=45):
     deadline = time.monotonic() + timeout

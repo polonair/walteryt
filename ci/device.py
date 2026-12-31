@@ -79,6 +79,14 @@ def assert_disabled_actions(*descriptions):
             time.sleep(.25)
             continue
         nodes = list(root.iter("node"))
+        wait_button = next((node for node in nodes
+                            if node.get("text", "").casefold() in {"wait", "ожидать"}
+                            and node.get("enabled") == "true"), None)
+        if wait_button is not None:
+            x, y, a, b = map(int, re.findall(r"\d+", wait_button.get("bounds")))
+            shell("input", "tap", str((x + a) // 2), str((y + b) // 2))
+            time.sleep(2)
+            continue
         missing = {}
         for description in descriptions:
             matches = [item.attrib for item in nodes if item.get("content-desc") == description or
