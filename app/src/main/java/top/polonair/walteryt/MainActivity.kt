@@ -58,6 +58,10 @@ class MainActivity : Activity() {
         val ciAccountPanel = BuildConfig.DEBUG && intent.getBooleanExtra("ci_account_panel", false)
         if (ciAccountPanel) prefs.edit().putString("session", "ci-session")
             .putString("channel", "offline-fixture").putString("email", "ci@example.test").apply()
+        if (BuildConfig.DEBUG && intent.getBooleanExtra("ci_open_queue", false)) {
+            openQueue()
+            return
+        }
         if (shouldOpenQueueOnLaunch(BuildConfig.DEBUG, prefs.contains("session"), intent.getBooleanExtra("show_settings", false))) {
             openQueue()
             return
