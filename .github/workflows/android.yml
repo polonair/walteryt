@@ -54,6 +54,7 @@ jobs:
             app/build/test-results
             app/build/outputs/apk/debug/*.apk
             ui-*.png
+            ui-*.xml
             ui-failure.xml
       - name: Check release contents
         if: env.QUICK != 'true' || startsWith(github.ref, 'refs/tags/v')

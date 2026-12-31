@@ -60,13 +60,31 @@ def scroll_to(pattern, tap=False):
     raise RuntimeError(("Could not scroll to", pattern))
 
 def assert_disabled_actions(*descriptions):
-    shell("rm", "-f", "/sdcard/view.xml")
-    shell("uiautomator", "dump", "/sdcard/view.xml")
-    root = ET.fromstring(shell("cat", "/sdcard/view.xml 2>/dev/null || true"))
-    nodes = list(root.iter("node"))
-    for description in descriptions:
-        matches = [item.attrib for item in nodes if item.get("content-desc") == description]
-        assert any(item.get("enabled") == "false" for item in matches), (description, matches)
+    symbols = {"Нравится": "♡", "Описание выпуска": "▤", "Комментарии": "▱"}
+    missing = {}
+    xml = ""
+    for _ in range(8):
+        shell("rm", "-f", "/sdcard/view.xml")
+        shell("uiautomator", "dump", "/sdcard/view.xml")
+        xml = shell("cat", "/sdcard/view.xml 2>/dev/null || true")
+        try:
+            root = ET.fromstring(xml)
+        except ET.ParseError:
+            time.sleep(.25)
+            continue
+        nodes = list(root.iter("node"))
+        missing = {}
+        for description in descriptions:
+            matches = [item.attrib for item in nodes if item.get("content-desc") == description or
+                       item.get("text") == symbols.get(description)]
+            if not any(item.get("enabled") == "false" for item in matches):
+                missing[description] = matches
+        if not missing:
+            return
+        time.sleep(.25)
+    with open("ui-disabled-actions.xml", "w") as file:
+        file.write(xml)
+    raise AssertionError(missing)
 
 def visible_bounds(pattern):
     shell("rm", "-f", "/sdcard/view.xml")
