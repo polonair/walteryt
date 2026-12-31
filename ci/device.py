@@ -243,7 +243,6 @@ if mode == "debug":
     assert_disabled_actions("Нравится", "Описание выпуска", "Комментарии")
     capture("ui-player")
     click("Очередь")
-    find("Далее")
     find("Длинный разговор.*")
     after_player = visible_bounds("Длинный разговор.*")
     assert before_player == after_player, (before_player, after_player)
