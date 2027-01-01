@@ -1,6 +1,7 @@
 """Verify autonomous downloads from a saved queue while the catalog is rate limited."""
 import subprocess as sp
 import time
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 pkg = "top.polonair.walteryt"
@@ -32,7 +33,21 @@ try:
     assert "PlaybackService" not in shell("dumpsys", "activity", "services", pkg)
     print("Transfer started without activity or playback service", flush=True)
     first = wait_file(base + "4.audio", 60)
-    second = wait_file(base + "5.audio.part", 450)
+    for _ in range(20):
+        xml = shell("run-as", pkg, "cat", "shared_prefs/audio-pacing.xml")
+        prefs = {e.get("name"): e.get("value") for e in ET.fromstring(xml)}
+        if "finishedAt" in prefs:
+            break
+        time.sleep(.5)
+    print("Saved pacing", prefs, flush=True)
+    assert int(prefs["auto"]) - int(prefs["finishedAt"]) == 300000
+    # WorkManager can batch eligible jobs. Observe the request even if a short
+    # transfer finishes before the next poll of the app's private directory.
+    while len(Path("refill-offsets").read_text().splitlines()) < 2:
+        if time.monotonic() - first > 720:
+            raise RuntimeError("No second request")
+        time.sleep(1)
+    second = time.monotonic()
     assert second - first >= 297, second - first
     print("Second download after", second - first, "seconds", flush=True)
     wait_file(base + "5.audio", 60)
@@ -42,6 +57,8 @@ try:
     assert Path("refill-offsets").read_text().splitlines() == ["32768", "0"]
     print("Both complete files match the source, first resumed at 32768")
 except Exception:
+    print(shell("run-as", pkg, "cat", "shared_prefs/download-log.xml"))
+    print(shell("dumpsys", "jobscheduler", pkg)[-8000:])
     print(shell("logcat", "-d", "-t", "150")[-5000:])
     raise
 finally:
