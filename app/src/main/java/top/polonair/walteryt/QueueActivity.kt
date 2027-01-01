@@ -232,7 +232,7 @@ class QueueActivity : ComponentActivity() {
         }
         queueScroll = scroll
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
-        val sorted = rows.ordered(playback.order)
+        val sorted = playback.orderedRows()
         var currentHeading: View? = null
         val sections = listOf(Section.HISTORY to "Прослушано", Section.CURRENT to "Сейчас", Section.NEXT to "Далее")
         if (sorted.isEmpty()) {

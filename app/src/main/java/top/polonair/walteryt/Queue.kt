@@ -25,26 +25,40 @@ data class Episode(
     val remainingMs get() = (durationMs - positionMs).coerceAtLeast(0)
 }
 
-fun List<Episode>.ordered(order: Order): List<Episode> {
+fun List<Episode>.ordered(order: Order, returned: List<String> = emptyList()): List<Episode> {
     val byKey = when (order) {
         Order.OLDEST -> compareBy(Episode::publishedMs)
         Order.NEWEST -> compareByDescending(Episode::publishedMs)
         Order.SHORTEST -> compareBy(Episode::durationMs)
         Order.LONGEST -> compareByDescending(Episode::durationMs)
     }
+    val rank = returned.withIndex().associate { it.value to it.index }
     val next = filter { it.section == Section.NEXT }
     return filter { it.section == Section.HISTORY }.sortedBy { it.heardMs } +
         filter { it.section == Section.CURRENT } +
         next.sortedWith(compareBy<Episode> { it.availability == Availability.WAITING }
-            .then(byKey).thenBy { it.publishedMs }.thenBy { it.videoId })
+            .thenBy { rank[it.videoId] ?: Int.MAX_VALUE }.then(byKey).thenBy { it.publishedMs }.thenBy { it.videoId })
 }
 
-fun List<Episode>.adjacentPlayable(forward: Boolean, order: Order): Episode? {
-    val playable = ordered(order).filter {
+fun List<Episode>.adjacentPlayable(forward: Boolean, order: Order, returned: List<String> = emptyList()): Episode? {
+    val playable = ordered(order, returned).filter {
         it.audioUri != null && it.availability != Availability.WAITING
     }
     return if (forward) playable.firstOrNull { it.section == Section.NEXT }
     else playable.lastOrNull { it.section == Section.HISTORY }
+}
+
+internal fun List<Episode>.switchEpisode(target: Episode, forward: Boolean, now: Long): List<Episode> {
+    require(target.audioUri != null && all { it.accountId == target.accountId })
+    val last = filter { it.section == Section.HISTORY }.maxOfOrNull { it.heardMs ?: 0L } ?: 0L
+    return map {
+        when {
+            it.videoId == target.videoId -> it.copy(section = Section.CURRENT, heardMs = null)
+            it.section != Section.CURRENT -> it
+            forward -> it.toHistory(maxOf(now, last + 1), false)
+            else -> it.copy(section = Section.NEXT, heardMs = null)
+        }
+    }
 }
 
 fun List<Episode>.select(id: String): List<Episode> {
@@ -92,10 +106,10 @@ abstract class Library : RoomDatabase() {
     abstract fun queue(): QueueDao
 }
 
-fun List<Episode>.afterEnd(order: Order, now: Long, stop: Boolean): List<Episode> {
+fun List<Episode>.afterEnd(order: Order, now: Long, stop: Boolean, returned: List<String> = emptyList()): List<Episode> {
     val result = map { if (it.section == Section.CURRENT) it.toHistory(now, true) else it }
     if (stop) return result
-    val next = result.ordered(order).firstOrNull {
+    val next = result.ordered(order, returned).firstOrNull {
         it.section == Section.NEXT && it.audioUri != null && it.availability != Availability.WAITING
     }
     return if (next == null) result else result.select(next.videoId)

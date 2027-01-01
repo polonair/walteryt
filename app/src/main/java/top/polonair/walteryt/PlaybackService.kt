@@ -54,8 +54,18 @@ class PlaybackService : MediaSessionService() {
         changed?.invoke()
     }
 
+    // Next after Previous should retrace the same path, even after a restart.
+    private var returned = emptyList<String>()
+    fun orderedRows() = rows.ordered(order, returned)
+
+    private fun rememberReturned(ids: List<String>) {
+        if (ids == returned) return
+        returned = ids
+        prefs.edit().putString("$user.returned", ids.joinToString(",")).apply()
+    }
+
     private fun replan() {
-        downloads.update(rows.ordered(order), mode, window)
+        downloads.update(orderedRows(), mode, window)
     }
 
     private fun startPartial(item: Episode, file: java.io.File, length: Long) {
@@ -67,6 +77,7 @@ class PlaybackService : MediaSessionService() {
                 else -> it
             }
         }
+        rememberReturned(emptyList())
         val snapshot = rows
         scope.launch { db.queue().update(snapshot) }
         pausedAt = null
@@ -139,7 +150,7 @@ class PlaybackService : MediaSessionService() {
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_ENDED && current != null) {
                     val stop = timer.consume(SystemClock.elapsedRealtime(), true)
-                    change(rows.afterEnd(order, System.currentTimeMillis(), stop))
+                    change(rows.afterEnd(order, System.currentTimeMillis(), stop, returned))
                 }
             }
 
@@ -192,6 +203,7 @@ class PlaybackService : MediaSessionService() {
 
     private fun change(next: List<Episode>) {
         rows = next
+        rememberReturned(returned.filter { id -> next.any { it.videoId == id && it.section == Section.NEXT } })
         scope.launch { db.queue().update(next) }
         val active = current
         cleanHistory()
@@ -206,11 +218,13 @@ class PlaybackService : MediaSessionService() {
     fun select(id: String) {
         downloads.cancelSelection()
         savePosition()
+        rememberReturned(emptyList())
         change(rows.select(id))
     }
 
     fun archive(id: String) {
         val found = rows.singleOrNull { it.videoId == id && it.section == Section.NEXT } ?: return
+        rememberReturned(returned - id)
         val heard = found.toHistory(System.currentTimeMillis(), false)
         rows = rows.map { if (it == found) heard else it }
         scope.launch { db.queue().update(listOf(heard)) }
@@ -234,6 +248,8 @@ class PlaybackService : MediaSessionService() {
                 ensureActive()
                 user = account.id
                 rows = initial
+                val upcoming = initial.filter { it.section == Section.NEXT }.map { it.videoId }.toSet()
+                returned = prefs.getString("$user.returned", null).orEmpty().split(',').filter { it in upcoming }
                 order = Order.entries.firstOrNull { it.name == prefs.getString(user, null) } ?: Order.SHORTEST
                 val speed = prefs.getInt("speed", prefs.getInt("$user.speed", 10))
                 if (!prefs.contains("speed")) prefs.edit().putInt("speed", speed).apply()
@@ -349,7 +365,12 @@ class PlaybackService : MediaSessionService() {
     }
 
     fun navigate(forward: Boolean) {
-        rows.adjacentPlayable(forward, order)?.let { select(it.videoId) }
+        val target = rows.adjacentPlayable(forward, order, returned) ?: return
+        val leaving = current
+        downloads.cancelSelection()
+        savePosition()
+        if (!forward && leaving != null) rememberReturned(listOf(leaving.videoId) + (returned - leaving.videoId))
+        change(rows.switchEpisode(target, forward, System.currentTimeMillis()))
     }
 
     private inner class Controls(player: Player) : ForwardingPlayer(player) {
