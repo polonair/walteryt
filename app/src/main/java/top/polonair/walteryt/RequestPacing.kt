@@ -37,16 +37,14 @@ internal fun httpProblem(site: String, code: Int, header: String?, now: Long = S
 
 internal data class Pause(val item: Long, val global: Long, val automatic: Long)
 
-internal fun refusalPause(problem: AudioProblem, now: Long, lastChallenge: Long = 0): Pause {
-    val repeated = problem.kind == Refusal.CHALLENGE && lastChallenge > 0 &&
-        now - lastChallenge in 0..HOUR
+internal fun refusalPause(problem: AudioProblem, now: Long): Pause {
     val global = when {
         problem.kind == Refusal.LIMIT -> now + HOUR
         problem.kind == Refusal.SERVER -> now + 5 * MINUTE
         else -> 0L
     }
     return Pause(now + 30 * MINUTE, maxOf(global, problem.until),
-        if (repeated) now + 30 * MINUTE else nextAutomaticStart(now))
+        nextAutomaticStart(now))
 }
 
 internal fun deadline(global: Long, item: Long, automatic: Long, manual: Boolean) =

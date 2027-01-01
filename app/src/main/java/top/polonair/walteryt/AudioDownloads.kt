@@ -80,7 +80,7 @@ class AudioDownloads(
         if (BuildConfig.DEBUG && idle == null) return
         val now = System.currentTimeMillis()
         val problem = error as? AudioProblem ?: AudioProblem("Ошибка загрузки")
-        val pause = refusalPause(problem, now, limits.getLong("lastChallenge", 0))
+        val pause = refusalPause(problem, now)
         val challenge = problem.kind == Refusal.CHALLENGE
         val reason = if (challenge) "YouTube требует проверки"
             else "Отложен выпуск «${item.title.take(32)}» · $status"
@@ -88,7 +88,6 @@ class AudioDownloads(
             .putLong("global", maxOf(pause.global, limits.getLong("global", 0)))
             .putLong("auto", maxOf(pause.automatic, limits.getLong("auto", 0)))
             .putString("reason", reason)
-            .apply { if (challenge) putLong("lastChallenge", now) }
             .apply()
     }
     private var policy = NetworkMode.WIFI
@@ -137,6 +136,15 @@ class AudioDownloads(
         if (!BuildConfig.DEBUG && !limits.getBoolean("minuteAfterFinish", false)) {
             val next = migrateAutomaticStart(limits.getLong("auto", 0), System.currentTimeMillis())
             limits.edit().remove("logins").putLong("auto", next).putBoolean("minuteAfterFinish", true).apply()
+        }
+        // Preview.20–22 stored a queue-wide delay after repeated challenges.
+        if (limits.contains("lastChallenge")) {
+            val last = limits.getLong("lastChallenge", 0)
+            val edit = limits.edit().remove("lastChallenge")
+            if (limits.getLong("auto", 0) == last + 30 * MINUTE) {
+                edit.putLong("auto", nextAutomaticStart(last))
+            }
+            edit.apply()
         }
         manager.registerDefaultNetworkCallback(listener)
         if (!BuildConfig.DEBUG) context.session.registerOnSharedPreferenceChangeListener(sessionListener)
@@ -327,7 +335,7 @@ class AudioDownloads(
                 if (!BuildConfig.DEBUG || idle != null) limits.edit()
                     .putLong("auto", nextAutomaticStart(System.currentTimeMillis()))
                     .remove("networkUntil").remove("networkFailures").remove("failedNetwork")
-                    .remove("lastChallenge").remove(itemKey(wanted)).remove("reason").apply()
+                    .remove(itemKey(wanted)).remove("reason").apply()
                 active = null
                 status = ""
                 log("ready bytes=${source.length}")
