@@ -109,6 +109,9 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
+        setMediaNotificationProvider(androidx.media3.session.DefaultMediaNotificationProvider(this).apply {
+            setSmallIcon(R.drawable.walter_equalizer)
+        })
         RefillCoordinator.attach(this)
         db = Room.databaseBuilder(applicationContext, Library::class.java, "library.db").build()
         downloads = AudioDownloads(this, scope, ::startPartial, ::downloaded) { item ->

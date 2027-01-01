@@ -143,7 +143,12 @@ class QueueActivity : ComponentActivity() {
         val compact = resources.displayMetrics.widthPixels / resources.displayMetrics.density < 240f
         if (queue) {
             val brand = row().apply {
-                addView(label("▮▮▮", if (compact) 15f else 18f, WalterUi.mint))
+                val size = WalterUi.dp(this@QueueActivity, if (compact) 26 else 34)
+                addView(ImageView(this@QueueActivity).apply {
+                    setImageResource(R.drawable.walter_equalizer)
+                }, LinearLayout.LayoutParams(size, size).apply {
+                    marginEnd = WalterUi.dp(this@QueueActivity, 8)
+                })
                 addView(label("WalterYT", if (compact) 15f else 20f).apply {
                     setTypeface(typeface, Typeface.BOLD)
                     maxLines = 1

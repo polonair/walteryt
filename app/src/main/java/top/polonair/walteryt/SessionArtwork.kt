@@ -3,8 +3,6 @@ package top.polonair.walteryt
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
 import android.net.Uri
 import androidx.media3.common.util.BitmapLoader
 import androidx.media3.datasource.DataSourceBitmapLoader
@@ -18,14 +16,11 @@ internal class SessionArtwork(private val context: Context) : BitmapLoader {
     private val fallback by lazy {
         Bitmap.createBitmap(320, 320, Bitmap.Config.ARGB_8888).also {
             val canvas = Canvas(it)
-            canvas.drawColor(Color.rgb(15, 25, 32))
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.rgb(109, 239, 190)
-                textSize = 148f
-                textAlign = Paint.Align.CENTER
-                isFakeBoldText = true
+            canvas.drawColor(context.getColor(R.color.walter_background))
+            requireNotNull(context.getDrawable(R.drawable.walter_equalizer)).apply {
+                setBounds(16, 16, 304, 304)
+                draw(canvas)
             }
-            canvas.drawText("W", 160f, 212f, paint)
         }
     }
 

@@ -30,7 +30,7 @@ class AudioDownloads(
         percent = value
         notices.createNotificationChannel(NotificationChannel("downloads", "Загрузка аудио", NotificationManager.IMPORTANCE_LOW))
         notices.notify(201, Notification.Builder(context, "downloads")
-            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setSmallIcon(R.drawable.walter_equalizer)
             .setContentTitle(item.title).setOngoing(true).setOnlyAlertOnce(true)
             .setProgress(100, value, false).build())
     }
