@@ -22,7 +22,7 @@ internal fun nextAutomaticStart(finishedAt: Long) = finishedAt + MINUTE
 internal fun migrateAutomaticStart(saved: Long, now: Long) =
     minOf(saved, nextAutomaticStart(now))
 
-enum class Refusal { ITEM, LOGIN, LIMIT, SERVER }
+enum class Refusal { ITEM, LOGIN, CHALLENGE, LIMIT, SERVER }
 
 internal fun httpProblem(site: String, code: Int, header: String?, now: Long = System.currentTimeMillis()): AudioProblem {
     val until = retryAfter(header, now)
@@ -37,13 +37,16 @@ internal fun httpProblem(site: String, code: Int, header: String?, now: Long = S
 
 internal data class Pause(val item: Long, val global: Long, val automatic: Long)
 
-internal fun refusalPause(problem: AudioProblem, now: Long): Pause {
+internal fun refusalPause(problem: AudioProblem, now: Long, lastChallenge: Long = 0): Pause {
+    val repeated = problem.kind == Refusal.CHALLENGE && lastChallenge > 0 &&
+        now - lastChallenge in 0..HOUR
     val global = when {
         problem.kind == Refusal.LIMIT -> now + HOUR
         problem.kind == Refusal.SERVER -> now + 5 * MINUTE
         else -> 0L
     }
-    return Pause(now + 30 * MINUTE, maxOf(global, problem.until), nextAutomaticStart(now))
+    return Pause(now + 30 * MINUTE, maxOf(global, problem.until),
+        if (repeated) now + 30 * MINUTE else nextAutomaticStart(now))
 }
 
 internal fun deadline(global: Long, item: Long, automatic: Long, manual: Boolean) =

@@ -48,7 +48,7 @@ internal object PublicAudio {
         if (status == "LOGIN_REQUIRED") {
             val reason = player.optJSONObject("playabilityStatus")?.optString("reason").orEmpty()
             if (reason.contains("bot", true) || reason.contains("unusual traffic", true))
-                throw AudioProblem("YouTube требует проверки пользователя", Refusal.LOGIN)
+                throw AudioProblem("YouTube требует проверки пользователя", Refusal.CHALLENGE)
             throw AudioProblem("YouTube требует входа для воспроизведения. Подписки доступны отдельно", Refusal.LOGIN)
         }
         if (status == "UNPLAYABLE") {

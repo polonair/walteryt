@@ -62,7 +62,7 @@ class MainActivity : Activity() {
             openQueue()
             return
         }
-        if (shouldOpenQueueOnLaunch(BuildConfig.DEBUG, prefs.contains("session"), intent.getBooleanExtra("show_settings", false))) {
+        if (shouldOpenQueueOnLaunch(BuildConfig.DEBUG, session.contains("session"), intent.getBooleanExtra("show_settings", false))) {
             openQueue()
             return
         }
@@ -123,6 +123,11 @@ class MainActivity : Activity() {
             column.addView(storageButton)
             serviceBound = bindService(Intent(this, PlaybackService::class.java).setAction("local"), serviceConnection, BIND_AUTO_CREATE)
         }
+        column.addView(Button(this).apply {
+            text = "Журнал загрузок"
+            isAllCaps = false
+            setOnClickListener { DownloadLog.show(this@MainActivity) }
+        })
         setContentView(ScrollView(this).apply {
             isFillViewport = true
             setBackgroundColor(ink)

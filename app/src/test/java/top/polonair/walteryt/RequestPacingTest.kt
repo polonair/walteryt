@@ -36,6 +36,19 @@ class RequestPacingTest {
         assertEquals(now + MINUTE, challenge.automatic)
     }
 
+    @Test fun repeatedPageChallengesPauseAutomaticDownloads() {
+        val page = System.getenv("CHALLENGE_PAGE")
+            ?: """ytInitialPlayerResponse={"playabilityStatus":{"status":"LOGIN_REQUIRED","reason":"Confirm you are not a bot"}};"""
+        val response = requireNotNull(GuestPage.parse(page).initial)
+        val problem = assertThrows(AudioProblem::class.java) { PublicAudio.select(row(0), response) }
+        assertEquals(Refusal.CHALLENGE, problem.kind)
+        val second = refusalPause(problem, now + MINUTE, now)
+        assertEquals(now + 31 * MINUTE, second.automatic)
+        assertEquals(0L, deadline(second.global, 0, second.automatic, true))
+        assertEquals(now + MINUTE, refusalPause(login("Sign in"), now, now - MINUTE).automatic)
+        assertEquals(now + MINUTE, refusalPause(problem, now, now - HOUR - 1).automatic)
+    }
+
     @Test fun failedEpisodeWaitsWhileNextStartsOneMinuteAfterFailure() {
         val failed = row(1).copy(durationMs = 4 * HOUR)
         val next = row(2).copy(videoId = "second")

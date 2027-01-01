@@ -77,11 +77,15 @@ class AudioDownloads(
         if (BuildConfig.DEBUG && idle == null) return
         val now = System.currentTimeMillis()
         val problem = error as? AudioProblem ?: AudioProblem("Ошибка загрузки")
-        val pause = refusalPause(problem, now)
+        val pause = refusalPause(problem, now, limits.getLong("lastChallenge", 0))
+        val challenge = problem.kind == Refusal.CHALLENGE
+        val reason = if (challenge) "YouTube требует проверки"
+            else "Отложен выпуск «${item.title.take(32)}» · $status"
         limits.edit().putLong(itemKey(item), pause.item)
             .putLong("global", maxOf(pause.global, limits.getLong("global", 0)))
-            .putLong("auto", pause.automatic)
-            .putString("reason", "Отложен выпуск «${item.title.take(32)}» · $status")
+            .putLong("auto", maxOf(pause.automatic, limits.getLong("auto", 0)))
+            .putString("reason", reason)
+            .apply { if (challenge) putLong("lastChallenge", now) }
             .apply()
     }
     private var policy = NetworkMode.WIFI
@@ -232,7 +236,8 @@ class AudioDownloads(
                 val reason = limits.getString("reason", "").orEmpty()
                 val action = if (candidates.any { limits.getLong(itemKey(it), 0) <= now })
                     "Следующий выпуск" else "Повтор"
-                status = listOf(reason, "$action после ${clock(next)}").filter { it.isNotBlank() }.joinToString(" · ")
+                status = if (reason == "YouTube требует проверки") "$reason · автозагрузка после ${clock(next)}"
+                    else listOf(reason, "$action после ${clock(next)}").filter { it.isNotBlank() }.joinToString(" · ")
                 waitFor(next)
             } else {
                 wakeup?.cancel()
@@ -246,11 +251,17 @@ class AudioDownloads(
         val target = File(directory, Uri.encode(wanted.videoId) + ".audio")
         running = scope.launch {
             var started = false
+            val mode = if (selected == null) "auto" else "manual"
+            val auth = if (context.session.getBoolean("playerAuth", false)) "account" else "guest"
+            val tag = "$mode $auth $network ${wanted.videoId.hashCode().toUInt().toString(16)}"
+            fun log(event: String) = DownloadLog.add(context, "$tag $event")
             var site = "Плеер · www.youtube.com"
             fun retry(issue: NetworkIssue, seconds: Int) {
+                log("retry ${issue.name} ${seconds}s")
                 status = "$site · ${issue.label}. Повтор через $seconds с"
             }
             try {
+                log("start")
                 status = "Ищем аудио · ${wanted.title}"
                 val source = retryConnection(::retry) {
                     withContext(Dispatchers.IO) {
@@ -300,9 +311,10 @@ class AudioDownloads(
                 }
                 if (!BuildConfig.DEBUG || idle != null) limits.edit()
                     .putLong("auto", nextAutomaticStart(System.currentTimeMillis()))
-                    .remove(itemKey(wanted)).remove("reason").apply()
+                    .remove("lastChallenge").remove(itemKey(wanted)).remove("reason").apply()
                 active = null
                 status = ""
+                log("ready bytes=${source.length}")
                 ready(wanted, Uri.fromFile(target).toString(), requested && !started)
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
@@ -319,6 +331,15 @@ class AudioDownloads(
                 active = null
                 clearProgress()
                 if ((BuildConfig.DEBUG && idle == null) || issue?.retry == false) networkBlocked = true else record(wanted, e)
+                val problem = e as? AudioProblem
+                val stage = when {
+                    site.startsWith("Аудио") -> "media"
+                    problem?.explanation?.startsWith("Страница") == true -> "page"
+                    else -> "player"
+                }
+                val http = Regex("HTTP [0-9]{3}").find(problem?.explanation.orEmpty())?.value.orEmpty()
+                val code = (e as? SignedPlayerFailure)?.denial?.name ?: issue?.name ?: problem?.kind?.name ?: e.javaClass.simpleName
+                log("$stage $code $http auto=${limits.getLong("auto", 0)} global=${limits.getLong("global", 0)} item=${limits.getLong(itemKey(wanted), 0)}")
                 if (started) failed(wanted)
                 if (manual?.videoId == wanted.videoId) {
                     manual = null

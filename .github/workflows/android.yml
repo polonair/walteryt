@@ -14,6 +14,7 @@ jobs:
           distribution: temurin
           java-version: '17'
           cache: gradle
+      - run: python ci/replay_challenge.py
       - name: Check player and download logic
         if: env.QUICK == 'true'
         run: |
