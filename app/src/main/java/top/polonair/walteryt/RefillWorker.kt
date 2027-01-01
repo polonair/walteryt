@@ -109,6 +109,11 @@ class RefillWorker(private val app: Context, params: WorkerParameters) : Corouti
                         next = app.getSharedPreferences("audio-pacing", Context.MODE_PRIVATE).getLong("auto", 0)
                     }
                 }
+                if (next == null && item == null && valid() &&
+                    !app.session.getBoolean("playerPaused", false) && !RefillCoordinator.handledByPlayer()) {
+                    // A connected network may not match the Wi-Fi policy yet.
+                    return@withLock Result.retry()
+                }
                 if (next != null && valid()) withContext(Dispatchers.IO) {
                     app.requestRefill(key, next)?.result?.get()
                 }

@@ -275,7 +275,12 @@ class AudioDownloads(
                 status = "Ищем аудио · ${wanted.title}"
                 val source = retryConnection(::retry) {
                     withContext(Dispatchers.IO) {
-                        sourceFor(wanted, context) ?: throw AudioProblem("Источник недоступен")
+                        EpisodeArtworkCache.resolving.incrementAndGet()
+                        try {
+                            sourceFor(wanted, context) ?: throw AudioProblem("Источник недоступен")
+                        } finally {
+                            EpisodeArtworkCache.resolving.decrementAndGet()
+                        }
                     }
                 }
                 ensureActive()

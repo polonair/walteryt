@@ -209,6 +209,8 @@ launch()
 if mode == "media":
     click("Открыть очередь")
     find("Доступно офлайн .*")
+    capture("ui-queue")
+    scroll_to("Ночная смена")
     for _ in range(20):
         artwork_log = shell("logcat", "-d", "-s", "WalterArtwork:D")
         if "Disk cache hit 0123456789a" in artwork_log and "Unavailable night000001" in artwork_log:
@@ -216,7 +218,11 @@ if mode == "media":
         time.sleep(.5)
     assert "Disk cache hit 0123456789a" in artwork_log, artwork_log[-2000:]
     assert "Unavailable night000001" in artwork_log, artwork_log[-2000:]
-    capture("ui-queue")
+    width, height = display_size()
+    for _ in range(8):
+        if visible("Прослушано") is not None and visible("Далее") is not None:
+            break
+        shell("input", "swipe", str(width // 2), str(height // 4), str(width // 2), str(height * 3 // 4), "250")
     click("Сейчас воспроизводится")
     find("Скорость воспроизведения")
     capture("ui-player")

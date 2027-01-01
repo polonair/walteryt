@@ -83,7 +83,6 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun downloaded(item: Episode, uri: String, start: Boolean) {
-        if (!BuildConfig.DEBUG && current?.videoId != item.videoId) artwork.loadBitmap(artwork.uri(item))
         rows = rows.map { if (it.videoId == item.videoId) it.copy(audioUri = uri) else it }
         val updated = rows.singleOrNull { it.videoId == item.videoId } ?: return
         scope.launch { db.queue().setAudio(updated.accountId, updated.videoId, uri) }
@@ -148,23 +147,9 @@ class PlaybackService : MediaSessionService() {
                 }
             }
         })
+        if (!BuildConfig.DEBUG) applicationContext.session.registerOnSharedPreferenceChangeListener(channelListener)
+        initializeCatalog()
         scope.launch {
-            val account: Account? = retryDatabaseContention { prepareCatalog(db, this@PlaybackService) }
-            if (account != null) {
-                user = account.id
-                rows = retryDatabaseContention { db.readReserve(this@PlaybackService, user) }
-                order = Order.entries.firstOrNull { it.name == prefs.getString(user, null) } ?: Order.SHORTEST
-                val speed = prefs.getInt("speed", prefs.getInt("$user.speed", 10))
-                if (!prefs.contains("speed")) prefs.edit().putInt("speed", speed).apply()
-                options = PlaybackOptions(speed, prefs.getInt("$user.back", 15),
-                    prefs.getInt("$user.forward", 30), prefs.getBoolean("$user.skip", false))
-                window = AudioWindow(prefs.getInt("$user.aheadHours", 3), prefs.getInt("$user.historyHours", 3))
-                mode = NetworkMode.entries.firstOrNull { it.name == prefs.getString("$user.network", null) } ?: NetworkMode.WIFI
-                current?.takeIf { it.audioUri != null }?.let { load(it, false) }
-                replan()
-                cleanHistory()
-            }
-            changed?.invoke()
             while (isActive) {
                 delay(500)
                 val now = SystemClock.elapsedRealtime()
@@ -233,11 +218,56 @@ class PlaybackService : MediaSessionService() {
 
     private var refreshJob: Job? = null
 
-    fun reloadCatalog() {
-        if (user.isEmpty() || BuildConfig.DEBUG) return
+    private val channelListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == "channel") reloadCatalog()
+    }
+
+    private fun initializeCatalog() {
         refreshJob?.cancel()
         refreshJob = scope.launch {
-            val fresh = db.queue().read(user)
+            val account: Account? = retryDatabaseContention { prepareCatalog(db, this@PlaybackService) }
+            if (account != null) {
+                val initial = retryDatabaseContention { db.readReserve(this@PlaybackService, account.id) }
+                ensureActive()
+                user = account.id
+                rows = initial
+                order = Order.entries.firstOrNull { it.name == prefs.getString(user, null) } ?: Order.SHORTEST
+                val speed = prefs.getInt("speed", prefs.getInt("$user.speed", 10))
+                if (!prefs.contains("speed")) prefs.edit().putInt("speed", speed).apply()
+                options = PlaybackOptions(speed, prefs.getInt("$user.back", 15),
+                    prefs.getInt("$user.forward", 30), prefs.getBoolean("$user.skip", false))
+                window = AudioWindow(prefs.getInt("$user.aheadHours", 3), prefs.getInt("$user.historyHours", 3))
+                mode = NetworkMode.entries.firstOrNull { it.name == prefs.getString("$user.network", null) } ?: NetworkMode.WIFI
+                current?.takeIf { it.audioUri != null }?.let { load(it, false) }
+                replan()
+                cleanHistory()
+            }
+            changed?.invoke()
+        }
+    }
+
+    fun reloadCatalog() {
+        if (BuildConfig.DEBUG) return
+        val channel = applicationContext.session.getString("channel", null).orEmpty()
+        if (channel != user || user.isEmpty()) {
+            refreshJob?.cancel()
+            if (user.isNotEmpty()) {
+                savePosition()
+                engine.stop()
+                engine.clearMediaItems()
+                rows = emptyList()
+                user = ""
+                downloads.cancelSelection()
+                replan()
+                changed?.invoke()
+            }
+            if (channel.isNotEmpty()) initializeCatalog()
+            return
+        }
+        refreshJob?.cancel()
+        refreshJob = scope.launch {
+            val fresh = retryDatabaseContention { db.readReserve(this@PlaybackService, user) }
+            ensureActive()
             val modified = fresh != rows
             rows = fresh
             replan()
@@ -332,6 +362,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        applicationContext.session.unregisterOnSharedPreferenceChangeListener(channelListener)
         downloads.close()
         RefillCoordinator.detach(this)
         scope.cancel()
