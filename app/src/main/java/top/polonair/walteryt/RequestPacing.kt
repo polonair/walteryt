@@ -55,3 +55,11 @@ internal fun deadline(global: Long, item: Long, automatic: Long, manual: Boolean
 internal fun legacyLoginPause(reason: String) =
     reason.endsWith("YouTube требует проверки пользователя") ||
     reason.endsWith("YouTube требует входа для воспроизведения. Подписки доступны отдельно")
+
+// A failed connection says nothing about the availability of an individual episode.
+internal fun networkRetryAt(now: Long, failures: Int) =
+    now + when (failures) {
+        0 -> 2 * MINUTE
+        1 -> 5 * MINUTE
+        else -> 15 * MINUTE
+    }

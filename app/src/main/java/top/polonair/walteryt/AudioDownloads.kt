@@ -53,10 +53,13 @@ class AudioDownloads(
 
     private fun itemKey(item: Episode) = "item.${item.accountId}.${item.videoId}"
 
+    private fun networkWait() = if (manager.activeNetwork?.networkHandle == limits.getLong("failedNetwork", -1))
+        limits.getLong("networkUntil", 0) else 0L
+
     private fun earliest(item: Episode, manual: Boolean): Long {
         if (BuildConfig.DEBUG && idle == null) return 0
         return deadline(limits.getLong("global", 0), limits.getLong(itemKey(item), 0),
-            limits.getLong("auto", 0), manual)
+            maxOf(limits.getLong("auto", 0), networkWait()), manual)
     }
 
     private fun clock(time: Long) = java.text.SimpleDateFormat("dd.MM HH:mm:ss", java.util.Locale.ROOT)
@@ -236,7 +239,9 @@ class AudioDownloads(
                 val reason = limits.getString("reason", "").orEmpty()
                 val action = if (candidates.any { limits.getLong(itemKey(it), 0) <= now })
                     "Следующий выпуск" else "Повтор"
-                status = if (reason == "YouTube требует проверки") "$reason · автозагрузка после ${clock(next)}"
+                status = if (networkWait() >= next)
+                    "${limits.getString("networkReason", "Ошибка сети")} · повтор после ${clock(next)}"
+                else if (reason == "YouTube требует проверки") "$reason · автозагрузка после ${clock(next)}"
                     else listOf(reason, "$action после ${clock(next)}").filter { it.isNotBlank() }.joinToString(" · ")
                 waitFor(next)
             } else {
@@ -253,6 +258,8 @@ class AudioDownloads(
             var started = false
             val mode = if (selected == null) "auto" else "manual"
             val auth = if (context.session.getBoolean("playerAuth", false)) "account" else "guest"
+            val route = manager.activeNetwork
+            val caps = manager.getNetworkCapabilities(route)
             val tag = "$mode $auth $network ${wanted.videoId.hashCode().toUInt().toString(16)}"
             fun log(event: String) = DownloadLog.add(context, "$tag $event")
             var site = "Плеер · www.youtube.com"
@@ -261,7 +268,10 @@ class AudioDownloads(
                 status = "$site · ${issue.label}. Повтор через $seconds с"
             }
             try {
-                log("start")
+                val validated = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                val vpn = caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+                val privateDns = route?.let { manager.getLinkProperties(it)?.isPrivateDnsActive }
+                log("start validated=$validated vpn=$vpn privateDns=$privateDns")
                 status = "Ищем аудио · ${wanted.title}"
                 val source = retryConnection(::retry) {
                     withContext(Dispatchers.IO) {
@@ -311,6 +321,7 @@ class AudioDownloads(
                 }
                 if (!BuildConfig.DEBUG || idle != null) limits.edit()
                     .putLong("auto", nextAutomaticStart(System.currentTimeMillis()))
+                    .remove("networkUntil").remove("networkFailures").remove("failedNetwork")
                     .remove("lastChallenge").remove(itemKey(wanted)).remove("reason").apply()
                 active = null
                 status = ""
@@ -330,7 +341,20 @@ class AudioDownloads(
                 }
                 active = null
                 clearProgress()
-                if ((BuildConfig.DEBUG && idle == null) || issue?.retry == false) networkBlocked = true else record(wanted, e)
+                if ((BuildConfig.DEBUG && idle == null) || issue?.retry == false) networkBlocked = true
+                else if (issue != null) {
+                    val failedRoute = route?.networkHandle ?: -1L
+                    val now = System.currentTimeMillis()
+                    val failures = if (limits.getLong("failedNetwork", -1) == failedRoute &&
+                        limits.getLong("networkUntil", 0) > now - HOUR) limits.getInt("networkFailures", 0) else 0
+                    limits.edit().putLong("failedNetwork", failedRoute)
+                        .putInt("networkFailures", minOf(2, failures + 1))
+                        .putLong("networkUntil", networkRetryAt(now, failures))
+                        .putString("networkReason", issue.label).apply()
+                } else {
+                    limits.edit().remove("failedNetwork").remove("networkFailures").remove("networkUntil").apply()
+                    record(wanted, e)
+                }
                 val problem = e as? AudioProblem
                 val stage = when {
                     site.startsWith("Аудио") -> "media"
@@ -339,7 +363,7 @@ class AudioDownloads(
                 }
                 val http = Regex("HTTP [0-9]{3}").find(problem?.explanation.orEmpty())?.value.orEmpty()
                 val code = (e as? SignedPlayerFailure)?.denial?.name ?: issue?.name ?: problem?.kind?.name ?: e.javaClass.simpleName
-                log("$stage $code $http auto=${limits.getLong("auto", 0)} global=${limits.getLong("global", 0)} item=${limits.getLong(itemKey(wanted), 0)}")
+                log("$stage $code $http networkUntil=${networkWait()} auto=${limits.getLong("auto", 0)} global=${limits.getLong("global", 0)} item=${limits.getLong(itemKey(wanted), 0)}")
                 if (started) failed(wanted)
                 if (manual?.videoId == wanted.videoId) {
                     manual = null

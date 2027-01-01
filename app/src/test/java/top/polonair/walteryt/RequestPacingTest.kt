@@ -49,6 +49,15 @@ class RequestPacingTest {
         assertEquals(now + MINUTE, refusalPause(problem, now, now - HOUR - 1).automatic)
     }
 
+    @Test fun networkOutageBacksOffWithoutBlockingManualSelection() {
+        for ((count, minutes) in listOf(2, 5, 15, 15).withIndex()) {
+            val until = networkRetryAt(now, count)
+            assertEquals(now + minutes * MINUTE, deadline(0, 0, until, false))
+            assertEquals(0L, deadline(0, 0, until, true))
+            assertEquals(now + HOUR, deadline(now + HOUR, 0, until, true))
+        }
+    }
+
     @Test fun failedEpisodeWaitsWhileNextStartsOneMinuteAfterFailure() {
         val failed = row(1).copy(durationMs = 4 * HOUR)
         val next = row(2).copy(videoId = "second")
