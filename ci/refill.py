@@ -32,8 +32,8 @@ try:
     assert "PlaybackService" not in shell("dumpsys", "activity", "services", pkg)
     print("Transfer started without activity or playback service", flush=True)
     first = wait_file(base + "4.audio", 60)
-    second = wait_file(base + "5.audio.part", 150)
-    assert second - first >= 57, second - first
+    second = wait_file(base + "5.audio.part", 450)
+    assert second - first >= 297, second - first
     print("Second download after", second - first, "seconds", flush=True)
     wait_file(base + "5.audio", 60)
     for i in [4, 5]:

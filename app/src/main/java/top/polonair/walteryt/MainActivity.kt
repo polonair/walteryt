@@ -152,10 +152,17 @@ class MainActivity : Activity() {
         }
         val window = service.window
         AlertDialog.Builder(this).setTitle("Хранение аудио")
-            .setItems(arrayOf("Загрузка · ${window.aheadHours} ч", "История · ${window.historyHours} ч", "Сеть · ${service.mode.label}")) { _, choice ->
+            .setItems(arrayOf("Загрузка · ${window.aheadHours} ч", "История · ${window.historyHours} ч", "Сеть · ${service.mode.label}",
+                "Интервал автозагрузки · ${service.downloads.intervalMinutes} мин")) { _, choice ->
                 when (choice) {
                     0 -> chooseHours("Загрузка, часы", window.aheadHours) { service.setWindow(window.copy(aheadHours = it)) }
                     1 -> chooseHours("История, часы", window.historyHours) { service.setWindow(window.copy(historyHours = it)) }
+                    3 -> AlertDialog.Builder(this).setTitle("Пауза между автозагрузками")
+                        .setSingleChoiceItems(downloadIntervals.map { "$it мин" }.toTypedArray(),
+                            downloadIntervals.indexOf(service.downloads.intervalMinutes)) { dialog, index ->
+                            service.downloads.changeInterval(downloadIntervals[index])
+                            dialog.dismiss()
+                        }.setNegativeButton("Отмена", null).show()
                     2 -> AlertDialog.Builder(this).setTitle("Загрузка аудио")
                         .setSingleChoiceItems(arrayOf("Только Wi-Fi", "Wi-Fi и мобильная сеть", "Только вручную"), service.mode.ordinal) { dialog, index ->
                             dialog.dismiss()

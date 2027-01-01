@@ -17,7 +17,11 @@ internal fun retryAfter(header: String?, now: Long): Long {
     }.getOrDefault(0).takeIf { it > now } ?: 0
 }
 
-internal fun nextAutomaticStart(finishedAt: Long) = finishedAt + MINUTE
+internal val downloadIntervals = listOf(5, 10, 15, 30, 60)
+internal const val DEFAULT_INTERVAL = 10
+
+internal fun nextAutomaticStart(finishedAt: Long, minutes: Int = DEFAULT_INTERVAL) =
+    finishedAt + minutes * MINUTE
 
 internal fun migrateAutomaticStart(saved: Long, now: Long) =
     minOf(saved, nextAutomaticStart(now))
@@ -37,14 +41,14 @@ internal fun httpProblem(site: String, code: Int, header: String?, now: Long = S
 
 internal data class Pause(val item: Long, val global: Long, val automatic: Long)
 
-internal fun refusalPause(problem: AudioProblem, now: Long): Pause {
+internal fun refusalPause(problem: AudioProblem, now: Long, minutes: Int = DEFAULT_INTERVAL): Pause {
     val global = when {
         problem.kind == Refusal.LIMIT -> now + HOUR
         problem.kind == Refusal.SERVER -> now + 5 * MINUTE
         else -> 0L
     }
     return Pause(now + 30 * MINUTE, maxOf(global, problem.until),
-        nextAutomaticStart(now))
+        nextAutomaticStart(now, minutes))
 }
 
 internal fun deadline(global: Long, item: Long, automatic: Long, manual: Boolean) =

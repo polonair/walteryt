@@ -48,6 +48,18 @@ class AudioDownloads(
     private var ordered = emptyList<Episode>()
     private var window = AudioWindow()
     private val limits = context.getSharedPreferences("audio-pacing", Context.MODE_PRIVATE)
+    internal val intervalMinutes: Int
+        get() = limits.getInt("intervalMinutes", DEFAULT_INTERVAL).takeIf { it in downloadIntervals } ?: DEFAULT_INTERVAL
+
+    internal fun changeInterval(minutes: Int) {
+        require(minutes in downloadIntervals)
+        val finished = limits.getLong("finishedAt", 0)
+        val edit = limits.edit().putInt("intervalMinutes", minutes)
+        if (finished > 0) edit.putLong("auto", nextAutomaticStart(finished, minutes))
+        edit.apply()
+        schedule()
+    }
+
     private var wakeup: Job? = null
     private var wakeAt = 0L
 
@@ -80,13 +92,13 @@ class AudioDownloads(
         if (BuildConfig.DEBUG && idle == null) return
         val now = System.currentTimeMillis()
         val problem = error as? AudioProblem ?: AudioProblem("Ошибка загрузки")
-        val pause = refusalPause(problem, now)
+        val pause = refusalPause(problem, now, intervalMinutes)
         val challenge = problem.kind == Refusal.CHALLENGE
         val reason = if (challenge) "YouTube требует проверки"
             else "Отложен выпуск «${item.title.take(32)}» · $status"
         limits.edit().putLong(itemKey(item), pause.item)
             .putLong("global", maxOf(pause.global, limits.getLong("global", 0)))
-            .putLong("auto", maxOf(pause.automatic, limits.getLong("auto", 0)))
+            .putLong("finishedAt", now).putLong("auto", pause.automatic)
             .putString("reason", reason)
             .apply()
     }
@@ -142,9 +154,15 @@ class AudioDownloads(
             val last = limits.getLong("lastChallenge", 0)
             val edit = limits.edit().remove("lastChallenge")
             if (limits.getLong("auto", 0) == last + 30 * MINUTE) {
-                edit.putLong("auto", nextAutomaticStart(last))
+                edit.putLong("finishedAt", last).putLong("auto", nextAutomaticStart(last, intervalMinutes))
             }
             edit.apply()
+        }
+        // Preview.23 stored only the end of its fixed one-minute interval.
+        if (!limits.contains("finishedAt") && limits.getLong("auto", 0) > MINUTE) {
+            val finished = limits.getLong("auto", 0) - MINUTE
+            limits.edit().putLong("finishedAt", finished)
+                .putLong("auto", nextAutomaticStart(finished, intervalMinutes)).apply()
         }
         manager.registerDefaultNetworkCallback(listener)
         if (!BuildConfig.DEBUG) context.session.registerOnSharedPreferenceChangeListener(sessionListener)
@@ -279,7 +297,7 @@ class AudioDownloads(
                 val validated = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
                 val vpn = caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
                 val privateDns = route?.let { manager.getLinkProperties(it)?.isPrivateDnsActive }
-                log("start validated=$validated vpn=$vpn privateDns=$privateDns")
+                log("start interval=${intervalMinutes}m validated=$validated vpn=$vpn privateDns=$privateDns")
                 status = "Ищем аудио · ${wanted.title}"
                 val source = retryConnection(::retry) {
                     withContext(Dispatchers.IO) {
@@ -332,8 +350,10 @@ class AudioDownloads(
                     manual = null
                     consent = false
                 }
+                val finished = System.currentTimeMillis()
                 if (!BuildConfig.DEBUG || idle != null) limits.edit()
-                    .putLong("auto", nextAutomaticStart(System.currentTimeMillis()))
+                    .putLong("finishedAt", finished)
+                    .putLong("auto", nextAutomaticStart(finished, intervalMinutes))
                     .remove("networkUntil").remove("networkFailures").remove("failedNetwork")
                     .remove(itemKey(wanted)).remove("reason").apply()
                 active = null

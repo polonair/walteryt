@@ -11,11 +11,21 @@ class RequestPacingTest {
     @Test fun automaticPauseStartsAtCompletionAndPreservesRefusals() {
         val started = now - 10 * MINUTE
         val next = nextAutomaticStart(started + 10 * MINUTE)
-        assertEquals(now + 60000L, next)
+        assertEquals(now + 10 * MINUTE, next)
         assertEquals(next, migrateAutomaticStart(now + 10 * MINUTE, now))
         assertEquals(now + 5000L, migrateAutomaticStart(now + 5000L, now))
         assertEquals(0L, migrateAutomaticStart(0L, now))
         assertEquals(now + HOUR, deadline(now + HOUR, 0, next, false))
+    }
+
+    @Test fun intervalAppliesToCompletionAndChallengeButNotManualSelection() {
+        for (minutes in listOf(5, 10, 15, 30, 60)) {
+            val pause = refusalPause(login("Confirm you are not a bot"), now, minutes)
+            assertEquals(now + minutes * MINUTE, nextAutomaticStart(now, minutes))
+            assertEquals(now + minutes * MINUTE, pause.automatic)
+            assertEquals(now + 30 * MINUTE, pause.item)
+            assertEquals(0L, deadline(pause.global, 0, pause.automatic, true))
+        }
     }
 
     private fun login(reason: String): AudioProblem {
@@ -33,7 +43,7 @@ class RequestPacingTest {
         val challenge = refusalPause(login("Confirm you're not a bot"), now)
         assertEquals(0L, challenge.global)
         assertEquals(now + 30 * MINUTE, challenge.item)
-        assertEquals(now + MINUTE, challenge.automatic)
+        assertEquals(now + 10 * MINUTE, challenge.automatic)
     }
 
     @Test fun repeatedPageChallengesOnlyDelayTheRejectedEpisode() {
@@ -45,7 +55,7 @@ class RequestPacingTest {
         repeat(3) { index ->
             val at = now + index * MINUTE
             val pause = refusalPause(problem, at)
-            assertEquals(at + MINUTE, deadline(pause.global, 0, pause.automatic, false))
+            assertEquals(at + 10 * MINUTE, deadline(pause.global, 0, pause.automatic, false))
             assertEquals(at + 30 * MINUTE, pause.item)
             assertEquals(0L, deadline(pause.global, 0, pause.automatic, true))
         }
@@ -60,7 +70,7 @@ class RequestPacingTest {
         }
     }
 
-    @Test fun failedEpisodeWaitsWhileNextStartsOneMinuteAfterFailure() {
+    @Test fun failedEpisodeWaitsWhileNextStartsTenMinutesAfterFailure() {
         val failed = row(1).copy(durationMs = 4 * HOUR)
         val next = row(2).copy(videoId = "second")
         val rows = listOf(failed, next)
@@ -68,8 +78,8 @@ class RequestPacingTest {
         fun eligible(at: Long) = AudioWindow().downloads(rows) { it == failed && at < pause.item }
             .firstOrNull { deadline(pause.global, if (it == failed) pause.item else 0L,
                 pause.automatic, false) <= at }
-        assertNull(eligible(now + MINUTE - 1))
-        assertEquals(next, eligible(now + MINUTE))
+        assertNull(eligible(now + 10 * MINUTE - 1))
+        assertEquals(next, eligible(now + 10 * MINUTE))
         assertEquals(next, eligible(now + 30 * MINUTE - 1))
         assertEquals(failed, eligible(now + 30 * MINUTE))
     }

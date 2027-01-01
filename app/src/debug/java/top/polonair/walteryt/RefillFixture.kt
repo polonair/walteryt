@@ -31,6 +31,7 @@ class RefillFixture : Activity() {
             }
             session.edit().putString("session", key).putString("channel", account)
                 .putLong("catalogAfter", System.currentTimeMillis() + HOUR).apply()
+            getSharedPreferences("audio-pacing", MODE_PRIVATE).edit().putInt("intervalMinutes", 5).apply()
             val task = OneTimeWorkRequestBuilder<SubscriptionWorker>()
                 .setInputData(workDataOf("session" to key))
                 .setInitialDelay(5, TimeUnit.SECONDS).build()
