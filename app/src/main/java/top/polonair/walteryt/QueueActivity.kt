@@ -15,6 +15,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.doOnPreDraw
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -25,12 +26,16 @@ import java.util.Locale
 class QueueActivity : ComponentActivity() {
     private lateinit var playback: PlaybackService
     private var queueScroll: ScrollView? = null
-    private var queueScrollY = 0
+    // Zero is an explicit position, including when the user scrolled up to history.
+    private var queueScrollY: Int? = null
     private var audioStatus: TextView? = null
     private var offlineStatus: TextView? = null
     private val catalogListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (!BuildConfig.DEBUG && !isFinishing) when (key) {
-            "channel" -> render(false)
+            "channel" -> {
+                queueScrollY = null
+                render(false)
+            }
             "revision" -> if (::playback.isInitialized) playback.reloadCatalog()
         }
     }
@@ -57,8 +62,14 @@ class QueueActivity : ComponentActivity() {
         override fun handleOnBackPressed() { render(false) }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        queueScrollY?.let { outState.putInt("queueScrollY", it) }
+        super.onSaveInstanceState(outState)
+    }
+
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        queueScrollY = state?.getInt("queueScrollY", -1)?.takeIf { it >= 0 }
         window.statusBarColor = WalterUi.background
         window.navigationBarColor = WalterUi.background
         session.registerOnSharedPreferenceChangeListener(catalogListener)
@@ -158,6 +169,7 @@ class QueueActivity : ComponentActivity() {
     private fun render(detail: Boolean) {
         if (!::playback.isInitialized) return
         back.isEnabled = detail && current != null
+        queueScroll = null
         scrub = null
         clock = null
         toggle = null
@@ -212,11 +224,11 @@ class QueueActivity : ComponentActivity() {
             isFillViewport = true
             clipToPadding = false
             addView(list)
-            setOnScrollChangeListener { _, _, y, _, _ -> queueScrollY = y }
         }
         queueScroll = scroll
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         val sorted = rows.ordered(playback.order)
+        var currentHeading: View? = null
         val sections = listOf(Section.HISTORY to "Прослушано", Section.CURRENT to "Сейчас", Section.NEXT to "Далее")
         if (sorted.isEmpty()) {
             list.addView(label("Пока нет выпусков", 16f, WalterUi.muted).apply { setPadding(0, pad * 2, 0, pad) })
@@ -230,6 +242,7 @@ class QueueActivity : ComponentActivity() {
             }
             headingRow.setPadding(0, pad, 0, WalterUi.dp(this, 4))
             list.addView(headingRow)
+            if (section == Section.CURRENT) currentHeading = headingRow
             group.forEach { list.addView(episodeRow(it, section)) }
         }
         if (!BuildConfig.DEBUG) {
@@ -240,7 +253,15 @@ class QueueActivity : ComponentActivity() {
             }
             list.addView(audioStatus)
         }
-        if (queueScrollY > 0) scroll.post { scroll.scrollTo(0, queueScrollY) }
+        // The service may first render an empty queue while Room is loading.
+        if (sorted.isNotEmpty()) scroll.doOnPreDraw {
+            if (queueScroll !== scroll) return@doOnPreDraw
+            scroll.scrollTo(0, queueScrollY ?: currentHeading?.top ?: 0)
+            queueScrollY = scroll.scrollY
+            scroll.setOnScrollChangeListener { _, _, y, _, _ ->
+                if (queueScroll === scroll) queueScrollY = y
+            }
+        }
         current?.let { root.addView(miniPlayer(it)) }
     }
 
